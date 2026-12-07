@@ -1,0 +1,73 @@
+name: Fehler melden
+description: Etwas funktioniert nicht oder sieht nicht gut aus.
+labels: ["fehler"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Meldung. Bitte schreibe **keine echten Personendaten, Steuernummern, IBANs, Zugangsdaten oder Zertifikate** in das Issue. Ersetze sie durch Platzhalter und schwärze Screenshots.
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Beschreibe kurz, was nicht stimmt.
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      description: Wo hast du geklickt, was hast du eingegeben? Ein Beispiel mit erfundenen Daten reicht.
+      placeholder: |
+        Beispiel: Sterbefälle › Stammdaten › Personendaten 
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was hast du erwartet, was ist stattdessen passiert?
+      description: Bei Beträgen gern beides mit Zahlen. Meldungen bitte im genauen Wortlaut.
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      options:
+        - Fallbearbeitung
+        - Belege/Dokumente
+        - Bank und Abgleich
+        - Stammdaten
+        - Customizing
+        - Auswertungen
+        - Nextcloud
+        - Einstellungen oder Anmeldung
+        - Darstellung, Handy, Barrierefreiheit
+        - Weiß ich nicht
+  - type: input
+    id: version
+    attributes:
+      label: Version der App
+      description: "Steht unten in der Navigation. Version "
+      placeholder: z. B. 0.92.13
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - Docker Compose
+        - VM
+        - Weiß ich nicht
+  - type: input
+    id: browser
+    attributes:
+      label: Browser und Gerät
+      description: Nur bei Darstellungsfehlern wichtig.
+      placeholder: z. B. Safari auf iPadOS
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server-Meldungen
+      description: Zum Beispiel `docker compose logs app`. Vorher alles Persönliche entfernen.
+      render: text
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Du kannst ein Bild hineinziehen. Vorher alles Persönliche schwärzen.
