@@ -1,4 +1,5 @@
 import { burialGuidance } from './burial-guidance.js'
+import { createCaseCreateModule } from './case-create.js'
 import { CASE_KIND_LABELS, CASE_KIND_PLURALS, DEFAULT_ORDER_TYPES, PRECARE_LABELS, caseKindOf, caseDisplayName, masterSectionsFor, normalizeCaseKind, orderTypeLabel } from './case-kinds.js'
 
 export function createCasesModule(ctx) {
@@ -16,6 +17,7 @@ export function createCasesModule(ctx) {
 	const render = (...args) => ctx.render(...args)
 	const notifyError = (...args) => ctx.notifyError(...args)
 	let searchRequest = 0
+	const caseCreate = createCaseCreateModule(ctx) // 0.92.13: Anlage-Dialog mit Dokument und Vorlage (Sterbefall, Auftrag, Vorsorge)
 	const familyFields = ['spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'spouse_date_of_death', 'spouse_death_place', 'marriage_date', 'marriage_place', 'partnership_date', 'divorce_date']
 
 	function familyState(data) {
@@ -120,7 +122,8 @@ export function createCasesModule(ctx) {
 			const unmatched = value && !contacts.some((item) => item.title === value) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht im Adressbuch – bitte zuordnen oder „Neu“)</option>` : ''
 			return `<label data-field="${key}"><span>${esc(labels[key])}</span><div class="bp-contact-field"><select class="bp-field" name="${key}"><option value=""></option>${unmatched}${options}</select><button type="button" class="bp-secondary bp-add-contact" data-contact-category="${category}" data-contact-target="${key}">Neu</button></div></label>`
 		}
-		return `<label data-field="${key}"><span>${esc(labels[key] || key)}</span><input class="bp-field" name="${key}" type="${fieldType(key)}" ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}"></label>`
+		const required = key === 'last_name' || (key === 'first_name' && caseKindOf(state.currentCase) !== 'AUFTRAG') // 0.92.10: Pflichtfelder sichtbar (wie masterNamesMissing)
+		return `<label data-field="${key}"><span>${esc(labels[key] || key)}${required ? '<abbr class="bp-required" title="Pflichtfeld" aria-hidden="true">*</abbr>' : ''}</span><input class="bp-field" name="${key}" type="${fieldType(key)}" ${required ? 'aria-required="true"' : ''} ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}"></label>`
 	}
 
 	if (labels) Object.assign(labels, PRECARE_LABELS)
@@ -147,7 +150,7 @@ export function createCasesModule(ctx) {
 			return `<section class="bp-field-section"><h3>${esc(title)}</h3>${help}<div class="bp-form-grid">${fields}</div></section>`
 		}).join('')
 		const kindHint = caseKindOf(state.currentCase) === 'AUFTRAG' && sectionSet.Kunde ? '<p class="bp-section-help">Anschrift, Firma, USt-IdNr. und Rechnungsempfänger erfassen Sie im Reiter „Auftrag / KVA“.</p>' : caseKindOf(state.currentCase) === 'VORSORGE' && state.masterTab === 'Wünsche' ? '<p class="bp-section-help">Die Wünsche gehen beim Einlösen der Vorsorge in die gleichnamigen Felder des Sterbefalls über. Vertrauenspersonen erfassen Sie unter „Kontakte“.</p>' : ''
-		const guidance = `${kindHint}${family.messages.length ? `<div class="bp-family-guidance" role="status">${family.messages.map((message) => `<p>${esc(message)}</p>`).join('')}</div>` : ''}`
+		const guidance = `${caseCreate.summaryBanner()}${kindHint}${family.messages.length ? `<div class="bp-family-guidance" role="status">${family.messages.map((message) => `<p>${esc(message)}</p>`).join('')}</div>` : ''}`
 		return `<div class="bp-subtabs bp-master-subtabs">${Object.keys(sectionSet).map((name) => `<button class="${state.masterTab === name ? 'active' : ''}" data-master-tab="${esc(name)}">${esc(name)}</button>`).join('')}</div><form id="case-form" class="bp-master-form bp-case-form">${guidance}${content}<div class="bp-save-state bp-save-mirrored" id="case-save-state">Änderungen werden automatisch gespeichert.</div></form>`
 	}
 
@@ -210,7 +213,7 @@ export function createCasesModule(ctx) {
 		document.getElementById('case-branch-filter')?.addEventListener('change',async(event)=>{state.caseSearch.branch=event.target.value;try{await loadCaseSearch(true);render()}catch(error){notifyError(error.message)}})
 		document.getElementById('case-side-order-filter')?.addEventListener('change',async(event)=>{state.caseSearch.sideOrders=event.target.value;if(state.caseSearch.view==='SIDE_OPEN'&&event.target.value!=='OPEN')state.caseSearch.view='ALL';try{await loadCaseSearch(true);render()}catch(error){notifyError(error.message)}})
 		document.querySelectorAll('[data-case-page]').forEach((button)=>button.addEventListener('click',async()=>{const step=button.dataset.casePage==='next'?1:-1;state.caseSearch.offset=Math.max(0,(state.caseSearch.offset||0)+step*(state.caseSearch.limit||25));try{await loadCaseSearch(false);render()}catch(error){notifyError(error.message)}}))
-		document.getElementById('new-kind-case')?.addEventListener('click', (event) => showNewKindCase(event.currentTarget.dataset.newCaseKind))
+		document.getElementById('new-kind-case')?.addEventListener('click', (event) => { const kind = event.currentTarget.dataset.newCaseKind; if (['AUFTRAG', 'VORSORGE'].includes(normalizeCaseKind(kind))) caseCreate.open(normalizeCaseKind(kind)).catch((error) => notifyError(error.message)); else showNewKindCase(kind) })
 	}
 
 	/**
@@ -384,5 +387,5 @@ export function createCasesModule(ctx) {
 		ctx.root.querySelector('[data-close-side-order-create]')?.addEventListener('click',()=>{const details=ctx.root.querySelector('.bp-side-order-create');if(details)details.open=false})
 	}
 
-	return { currentUser, assigneeOptions, listOptions, contactsByCategory, fieldType, field, masterDataForm, caseList, overview, dashboardView, caseOverview, sideOrdersPanel, loadCaseSearch, bindCaseSearch, bindSideOrders, showNewKindCase }
+	return { currentUser, assigneeOptions, listOptions, contactsByCategory, fieldType, field, masterDataForm, caseList, overview, dashboardView, caseOverview, sideOrdersPanel, loadCaseSearch, bindCaseSearch, bindSideOrders, showNewKindCase, openCaseCreate: (kind) => caseCreate.open(kind) }
 }

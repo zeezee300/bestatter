@@ -72,7 +72,7 @@ class DocumentTemplateFileService {
 				return ['changed' => false, 'backup' => '', 'estimate' => '', 'status' => $this->fileStatus($folder, $fileName)];
 			}
 			if ($fileName === 'BESTATTUNGSAUFTRAG.docx' && !$folder->nodeExists('KOSTENVORANSCHLAG.docx')
-				&& !in_array(hash('sha256', $content), DocumentService::REPLACEABLE_STANDARD_TEMPLATE_HASHES[$fileName] ?? [], true)
+				&& !in_array(hash('sha256', $content), DocumentService::REPLACEABLE_STANDARD_TEMPLATE_HASHES['BESTATTUNGSAUFTRAG.docx'], true)
 				&& !DocumentService::docxContainsText($content, DocumentService::COMBINED_ORDER_MARKER)) {
 				$folder->newFile('KOSTENVORANSCHLAG.docx', $content);
 				$estimate = 'KOSTENVORANSCHLAG.docx';

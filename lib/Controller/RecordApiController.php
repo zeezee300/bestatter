@@ -33,11 +33,11 @@ class RecordApiController extends ApiController {
 	}
 
 	#[NoAdminRequired]
-	public function records(string $type, int $caseId = 0): DataResponse {
+	public function records(string $type, int $caseId = 0, string $since = ''): DataResponse {
 		if ($type === 'activity' && $caseId > 0) {
 			return new DataResponse($this->audit->caseHistory($caseId));
 		}
-		return new DataResponse($type === 'contact' ? $this->contacts->list() : $this->recordService->list($type, $caseId));
+		return new DataResponse($type === 'contact' ? $this->contacts->list() : $this->recordService->list($type, $caseId, null, $since));
 	}
 
 	#[NoAdminRequired]

@@ -368,7 +368,7 @@ final class SchedulingRules {
 				continue;
 			}
 			foreach ($branches as $branch) {
-				$branchKey = (string)($branch['key'] ?? '');
+				$branchKey = $branch['key'];
 				foreach ($required as $resourceType => $count) {
 					if (isset($missingEverywhere[$resourceType])) {
 						continue;
@@ -376,7 +376,7 @@ final class SchedulingRules {
 					$available = count(array_filter($usable, static fn (array $resource): bool => (string)$resource['resourceType'] === $resourceType && self::availableInBranch($resource, $branchKey)));
 					if ($count > $available) {
 						$issues[] = '„' . $typeName . '“ verlangt ' . $count . ' × ' . ($labels[$resourceType] ?? $resourceType) . ', in der Niederlassung „'
-							. (string)($branch['name'] ?? $branchKey) . '“ ' . ($available === 0 ? 'ist keine aktive Ressource dieser Art zulässig' : 'sind nur ' . $available . ' zulässig') . '.';
+							. $branch['name'] . '“ ' . ($available === 0 ? 'ist keine aktive Ressource dieser Art zulässig' : 'sind nur ' . $available . ' zulässig') . '.';
 					}
 				}
 			}

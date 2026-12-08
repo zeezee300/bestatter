@@ -79,7 +79,10 @@ class BestatterAccessMiddleware extends Middleware {
 			]);
 			$response = new JSONResponse([
 				'code' => 'BESTATTER_VALIDATION_ERROR',
-				'message' => $exception->getMessage(),
+				// 0.92.10: Defekte JSON-Daten zeigten bisher die PHP-Meldung „Syntax error“.
+				'message' => $exception instanceof \JsonException
+					? 'Die übermittelten Daten konnten nicht gelesen werden. Bitte die Seite neu laden und die Eingabe wiederholen.'
+					: $exception->getMessage(),
 			], Http::STATUS_BAD_REQUEST);
 			$response->addHeader('Cache-Control', 'no-store');
 			return $response;

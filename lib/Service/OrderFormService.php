@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
-use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserSession;
 
@@ -27,7 +26,6 @@ class OrderFormService {
 
 	public function __construct(
 		private IDBConnection $db,
-		private IConfig $config,
 		private IUserSession $userSession,
 		private ArticleService $articles,
 		private AuditService $audit,

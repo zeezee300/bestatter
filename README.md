@@ -97,7 +97,8 @@ Nach der Aktivierung führt ein eigener Einrichtungsassistent (Navigation → Ei
 | `occ bestatter:restore <datei>` | Wiederherstellung, nur in eine leere Installation. |
 | `occ bestatter:restore-case <paket.zip> [<fallnummer>]` | Holt einen gelöschten Fall aus einem Sicherungspaket zurück (ohne Fallnummer Liste, ohne `--execute` Prüflauf). |
 | `occ bestatter:repair-file-references` | Ordnet Datei-Verweise nach einer Wiederherstellung mit einer älteren Version über den Ablageort neu zu (ohne `--execute` Prüflauf). |
-| `occ bestatter:retention` | Wendet die Aufbewahrungsrichtlinie an (nur bei eingeschalteter Richtlinie, mit Hinweisen auf laufende Aufbewahrungsfristen). |
+| `occ bestatter:retention [--scope=cases\|records]` | Wendet die Aufbewahrungsrichtlinie an (nur bei eingeschalteter Richtlinie, mit Hinweisen auf laufende Aufbewahrungsfristen); löscht auch Termine und Aufgaben nach ihren eigenen Fristen. |
+| `occ bestatter:calendar-archive` | Nimmt erledigte Termine und Aufgaben abgeschlossener Fälle aus den Nextcloud-Kalendern; in der Fallakte bleiben sie (ohne `--execute` Vorschau, sonst täglich automatisch). |
 | `occ bestatter:purge [--remove-app]` | Entfernt alle Daten der App; mit `--remove-app` die App vollständig aus Nextcloud. |
 | `occ bestatter:groupware-repair` | Bereinigt Altlasten der Nextcloud-Anbindung (doppelte Termine aus Kopien, Kontaktadressen, verlorene App-Daten). |
 | `occ bestatter:setup-package` | Einrichtungspaket (Katalog, Preise, Vorlagen, Formulare, Marker, Abläufe, Ankreuzfelder, typische Fremdkosten, Variantenregeln, Zuschlagsstaffeln, Logos) exportieren oder mit Vorschau, Sicherung und Verweisprüfung einspielen. |
@@ -118,6 +119,7 @@ Alle Jobs laufen über den Nextcloud-Cron, nie parallel.
 - `ProcessScheduleJob` (6 Stunden) – zeitgesteuerte Ablaufschritte („Datum erreicht“, „Rechnung überfällig“).
 - `GroupwareRetryJob` (30 Minuten) – wiederholt fehlgeschlagene Übertragungen von Aufgaben und Terminen nach Nextcloud, sobald Kalender bzw. Aufgabenliste der Person existiert.
 - `ScheduledBackupJob` (15 Minuten) – legt nach dem Zeitplan unter Administration → Backup & Restore automatisch Sicherungen an und räumt abgelaufene auf (ab 0.78.0).
+- `CalendarArchiveJob` (täglich) – nimmt erledigte Termine und Aufgaben abgeschlossener Fälle nach der eingestellten Frist (Standard 6 Monate) aus den Nextcloud-Kalendern und Aufgabenlisten; die Einträge bleiben in der Fallakte (ab 0.92.14).
 
 ## Konfiguration
 

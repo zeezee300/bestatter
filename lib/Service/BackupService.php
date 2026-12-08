@@ -222,7 +222,7 @@ class BackupService {
 		// 0.78.0: Die neuesten gültigen Pakete sind geschützt und zählen nicht als abgelaufen (Liste ist nach Datum absteigend sortiert).
 		$keep = $settings['keepPackages'];
 		foreach ($items as $index => $item) {
-			if (($item['kind'] ?? '') !== 'PACKAGE' || !($item['valid'] ?? false) || ($item['packageStatus'] ?? 'WARN') !== 'OK' || $keep <= 0) {
+			if (($item['kind'] ?? '') !== 'PACKAGE' || !$item['valid'] || ($item['packageStatus'] ?? 'WARN') !== 'OK' || $keep <= 0) {
 				continue;
 			}
 			$items[$index]['protected'] = true;

@@ -403,7 +403,7 @@ export function createDocumentsModule(ctx) {
 				const result = await api(`${apiBase}/cases/${caseId}/business-mail/${Number(recordId)}/send`, { method: 'POST', body: new URLSearchParams({ mail: JSON.stringify(values) }) })
 				state.businessMailHistory = await api(`${apiBase}/cases/${caseId}/business-mail`)
 				state.businessMailCaseId = caseId
-				if (result.status === 'ACCEPTED') { modal.remove(); render(); notifySuccess('Die Nachricht wurde vom Mailserver angenommen; die Zustellung ist noch nicht bestätigt.') }
+				if (result.status === 'ACCEPTED') { if (result.invoiceStatus && ctx.loadCommercial) await ctx.loadCommercial().catch(() => {}); modal.remove(); render(); notifySuccess(`Die Nachricht wurde vom Mailserver angenommen; die Zustellung ist noch nicht bestätigt.${result.invoiceStatus === 'VERSENDET' ? ' Die Rechnung steht jetzt auf „versendet“.' : ''}`) } // 0.92.11
 				else { status.textContent = 'Dieser Versandversuch ist bereits erfasst. Bitte den Versandverlauf und das Geschäfts-Postfach prüfen.'; status.dataset.state = 'error' }
 			} catch (error) {
 				try { state.businessMailHistory = await api(`${apiBase}/cases/${caseId}/business-mail`, { feedback: false }); state.businessMailCaseId = caseId } catch (_) {}

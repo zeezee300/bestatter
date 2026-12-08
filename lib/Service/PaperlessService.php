@@ -624,7 +624,7 @@ class PaperlessService {
 			$candidates[] = $host;
 		} else {
 			$ipv4 = @gethostbyname($host);
-			if (is_string($ipv4) && $ipv4 !== $host && filter_var($ipv4, FILTER_VALIDATE_IP) !== false) {
+			if ($ipv4 !== $host && filter_var($ipv4, FILTER_VALIDATE_IP) !== false) {
 				$candidates[] = $ipv4;
 			}
 			foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {

@@ -136,7 +136,7 @@ class CommercialService {
 		$date = trim((string)($input['date'] ?? $master[$dateField] ?? ''));
 		if ($date === '') {
 			$errors[] = $issue('DOCUMENT_DATE', $type === 'QUOTE' ? 'KVA-Datum' : 'Auftragsdatum', 'Das Dokumentdatum fehlt.', $dateField);
-		} elseif (!\DateTimeImmutable::createFromFormat('!Y-m-d', $date) || \DateTimeImmutable::createFromFormat('!Y-m-d', $date)?->format('Y-m-d') !== $date) {
+		} elseif (($parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $date)) === false || $parsedDate->format('Y-m-d') !== $date) {
 			$errors[] = $issue('DOCUMENT_DATE_INVALID', 'Dokumentdatum', 'Das Dokumentdatum ist ungültig.', $dateField);
 		}
 		if ($type === 'ORDER' && trim((string)($input['commissioningType'] ?? $master['commissioning_type'] ?? '')) === '') {
@@ -1093,10 +1093,6 @@ class CommercialService {
 		}
 		return (int)$this->db->lastInsertId('bestatter_commercial_docs');
 	}
-	private function nextDocumentVersion(string $type, string $number): int {
-		$q = $this->db->getQueryBuilder();
-		return 1 + (int)$q->select($q->func()->max('version_no'))->from('bestatter_commercial_docs')->where($q->expr()->eq('document_type', $q->createNamedParameter($type)))->andWhere($q->expr()->eq('document_number', $q->createNamedParameter($number)))->executeQuery()->fetchOne();
-	}
 	private function service(int $caseId, int $id): array {
 		foreach ($this->articles->caseServices($caseId)['items'] as $item) {
 			if ($item['id'] === $id) {
@@ -1123,7 +1119,7 @@ class CommercialService {
 		foreach ($rows as $i) {
 			$service = $this->serviceById((int)$i['case_service_id']);
 			$types[(int)$i['case_service_id']] = (string)($service['position_type'] ?? 'EL');
-		} $invoice['items'] = array_map(static fn (array $i):array => ['id' => (int)$i['id'],'caseServiceId' => (int)$i['case_service_id'],'position' => (int)$i['position_no'],'description' => $i['description'],'quantity' => (int)$i['quantity_milli'] / 1000,'quantityMilli' => (int)$i['quantity_milli'],'unit' => (string)($i['unit'] ?? 'STK'),'unitPriceCents' => (int)$i['unit_price_cents'],'vatRate' => (int)$i['vat_rate'],'netCents' => (int)$i['net_cents'],'vatCents' => (int)$i['vat_cents'],'grossCents' => (int)$i['gross_cents'],'positionType' => $types[(int)$i['case_service_id']] ?? 'EL','subPosition' => (int)($i['sub_position'] ?? 0),'positionLabel' => (int)($i['sub_position'] ?? 0) > 0?$i['position_no'] . '.' . $i['sub_position']:(string)$i['position_no'],'packageServiceId' => $i['package_service_id'] !== null?(int)$i['package_service_id']:null,'packageTitle' => (string)($i['package_title'] ?? ''),'packagePosition' => $i['package_position'] !== null?(int)$i['package_position']:null,'printMode' => (string)($i['print_mode'] ?? ''),'referenceItemId' => isset($i['reference_item_id']) && $i['reference_item_id'] !== null?(int)$i['reference_item_id']:null], $rows);
+		} $invoice['items'] = array_map(static fn (array $i):array => ['id' => (int)$i['id'],'caseServiceId' => (int)$i['case_service_id'],'position' => (int)$i['position_no'],'description' => $i['description'],'quantity' => (int)$i['quantity_milli'] / 1000,'quantityMilli' => (int)$i['quantity_milli'],'unit' => (string)($i['unit'] ?? 'STK'),'unitPriceCents' => (int)$i['unit_price_cents'],'vatRate' => (int)$i['vat_rate'],'netCents' => (int)$i['net_cents'],'vatCents' => (int)$i['vat_cents'],'grossCents' => (int)$i['gross_cents'],'positionType' => $types[(int)$i['case_service_id']] ?? 'EL','subPosition' => (int)($i['sub_position'] ?? 0),'positionLabel' => (int)($i['sub_position'] ?? 0) > 0?$i['position_no'] . '.' . $i['sub_position']:(string)$i['position_no'],'packageServiceId' => $i['package_service_id'] !== null?(int)$i['package_service_id']:null,'packageTitle' => (string)($i['package_title'] ?? ''),'packagePosition' => $i['package_position'] !== null?(int)$i['package_position']:null,'printMode' => (string)($i['print_mode'] ?? ''),'referenceItemId' => isset($i['reference_item_id'])?(int)$i['reference_item_id']:null], $rows);
 		return $this->withCorrections($invoice);
 	}
 	/**
@@ -1170,7 +1166,7 @@ class CommercialService {
 	private function mapInvoice(array $r): array {
 		$type = (string)($r['invoice_type'] ?? 'PARTIAL');
 		$kind = (string)($r['document_kind'] ?? 'INVOICE')?:'INVOICE';
-		return ['documentKind' => $kind,'documentKindLabel' => self::DOCUMENT_KINDS[$kind] ?? 'Rechnung','referenceInvoiceId' => isset($r['reference_invoice_id']) && $r['reference_invoice_id'] !== null?(int)$r['reference_invoice_id']:null,'cancelledById' => isset($r['cancelled_by_id']) && $r['cancelled_by_id'] !== null?(int)$r['cancelled_by_id']:null,'correctionReason' => (string)($r['correction_reason'] ?? ''),'releaseQuantities' => (bool)($r['release_quantities'] ?? false),'id' => (int)$r['id'],'caseId' => (int)$r['case_id'],'sideOrderId' => $r['side_order_id'] !== null?(int)$r['side_order_id']:null,'orderId' => $r['order_id'] !== null?(int)$r['order_id']:null,'invoiceNumber' => $r['invoice_number'],'invoiceType' => $type,'invoiceTypeLabel' => match($kind) {
+		return ['documentKind' => $kind,'documentKindLabel' => self::DOCUMENT_KINDS[$kind] ?? 'Rechnung','referenceInvoiceId' => isset($r['reference_invoice_id'])?(int)$r['reference_invoice_id']:null,'cancelledById' => isset($r['cancelled_by_id'])?(int)$r['cancelled_by_id']:null,'correctionReason' => (string)($r['correction_reason'] ?? ''),'releaseQuantities' => (bool)($r['release_quantities'] ?? false),'id' => (int)$r['id'],'caseId' => (int)$r['case_id'],'sideOrderId' => $r['side_order_id'] !== null?(int)$r['side_order_id']:null,'orderId' => $r['order_id'] !== null?(int)$r['order_id']:null,'invoiceNumber' => $r['invoice_number'],'invoiceType' => $type,'invoiceTypeLabel' => match($kind) {
 			'CANCELLATION' => 'Stornorechnung','CREDIT_NOTE' => 'Gutschrift',default => $type === 'FINAL'?'Schlussrechnung':'Teilrechnung'
 		},'invoiceSequence' => (int)($r['invoice_sequence'] ?? 1),'priorGrossCents' => (int)($r['prior_gross_cents'] ?? 0),'servicePeriodFrom' => $r['service_period_from'] ?? null,'servicePeriodTo' => $r['service_period_to'] ?? null,'status' => $r['status'],'recipient' => json_decode($r['recipient'], true)?:[],'billingCheck' => json_decode($r['billing_check'], true)?:[],'paymentSnapshot' => json_decode((string)($r['payment_snapshot'] ?? ''), true)?:null,'overrideReason' => (string)($r['override_reason'] ?? ''),'closureManifest' => json_decode((string)($r['closure_manifest'] ?? ''), true)?:null,'closedAt' => $r['closed_at'] ?? null,'closedBy' => $r['closed_by'] ?? null,'totals' => ['netCents' => (int)$r['net_cents'],'vatCents' => (int)$r['vat_cents'],'grossCents' => (int)$r['gross_cents']],'createdBy' => $r['created_by'],'createdAt' => $r['created_at'],'updatedAt' => $r['updated_at']];
 	}

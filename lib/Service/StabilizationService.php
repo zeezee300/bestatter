@@ -6,11 +6,11 @@ namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
 use OCP\App\IAppManager;
+use OCP\Contacts\IManager as ContactsManager;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\Conversion\IConversionManager;
 use OCP\IConfig;
 use OCP\IDBConnection;
-use OCP\IGroupManager;
 
 /**
  * Read-only operational checks used during acceptance and later support.
@@ -27,7 +27,6 @@ class StabilizationService {
 		private IConfig $config,
 		private IAppManager $appManager,
 		private InstallationConfigService $installationConfig,
-		private IGroupManager $groupManager,
 		private PaperlessService $paperless,
 		private CaseStorageService $storage,
 		private GroupwareRepairService $groupwareRepair,
@@ -37,6 +36,8 @@ class StabilizationService {
 		private ?CatalogReferenceService $catalogReferences = null,
 		private ?IConversionManager $conversionManager = null,
 		private ?EuroOfficeConversionService $euroOffice = null,
+		private ?AssistantResearchService $research = null,
+		private ?ContactsManager $contactsManager = null,
 	) {
 	}
 
@@ -106,6 +107,7 @@ class StabilizationService {
 			$this->captureOcrCheck(),
 			$this->assistantPrivacyCheck(),
 			$this->assistantFallbackCheck(),
+			$this->webResearchCheck(),
 			$this->schedulingCheck(),
 			$this->eInvoiceCheck(),
 			$this->incomingInvoiceCheck(),
@@ -219,10 +221,6 @@ class StabilizationService {
 		return implode(' ', array_unique($explained)) . ' Bestatter erkennt Gruppen an ihrer Gruppen-ID, nicht am angezeigten Namen. Abhilfe: oben auf dieser Seite unter „Installationsparameter“ ' . $where . ' ' . implode('; ', array_unique($steps)) . ' und „Installationsparameter speichern“ klicken.'
 			. ($hasSuggestion ? ' Neben dem Feld steht dafür ein Knopf, der die richtige Gruppen-ID einsetzt.' : '')
 			. ' Der Knopf „Installationsparameter öffnen“ springt direkt dorthin.';
-	}
-
-	private function teamGroupExists(string $groupName): bool {
-		return $this->groupManager->get($groupName) !== null;
 	}
 
 	/**
@@ -437,7 +435,7 @@ class StabilizationService {
 		$lastLabel = $last === null ? 'noch keine ZUGFeRD-Rechnung mit PDF erzeugt'
 			: (!$last['embedded'] ? 'XML nicht eingebettet' . ($last['embedError'] ? ' (' . mb_substr((string)$last['embedError'], 0, 160) . ')' : '')
 			: ($last['pdfa'] !== null ? 'PDF/A-' . $last['pdfa'] . ' mit eingebetteter factur-x.xml' : 'eingebettet, aber ohne PDF/A (Konverter liefert kein PDF/A)'))
-			. ($last !== null ? ' – ' . date('d.m.Y H:i', (int)strtotime((string)$last['at'])) : '');
+			. ' – ' . date('d.m.Y H:i', (int)strtotime((string)$last['at']));
 		$pdfaMissing = $last !== null && (!$last['embedded'] || $last['pdfa'] === null);
 		$level = $pdfaMissing ? ($required ? 'ERROR' : 'WARN') : ($required && !$status['available'] ? 'ERROR' : 'OK');
 		$message = $status['available']
@@ -557,6 +555,51 @@ class StabilizationService {
 			$health['manualFallback'] ? 'Schnellerfassung, Prozessprüfung, Suche und alle Fachfunktionen bleiben ohne KI-Anbieter bedienbar.' : 'Der manuelle Fallback ist nicht verfügbar.',
 			!$health['textProvider'] ? 'Ein Text-zu-Text-Provider ist optional. Der Bestatter-Assistent verwendet aktuell die geprüften fachlichen Regeln.' : '',
 		);
+	}
+
+	/**
+	 * 0.92.12: Kontrollierte Internetrecherche – eingeschaltet? Erreicht der Server OpenStreetMap (Nominatim)?
+	 * Ist Nextcloud Kontakte für die Übernahme ins Adressbuch verfügbar? Die Erreichbarkeit wird höchstens alle
+	 * sechs Stunden mit einer einzelnen Anfrage an die Statusseite geprüft (Nutzungsregeln von Nominatim).
+	 */
+	private function webResearchCheck(): array {
+		$action = ['view' => 'administration', 'tab' => 'assistant', 'label' => 'Assistenz-Einstellungen öffnen'];
+		$label = 'Internetrecherche öffentlicher Stellen';
+		if ($this->research === null || !$this->research->enabled()) {
+			return $this->check('web_research', $label, 'OK', 'Die Internetrecherche ist ausgeschaltet; Kontakte werden von Hand angelegt.', 'Optional: unter Administration → Assistenz einschalten. Übertragen wird nur der Suchtext (z. B. „Standesamt in Bremen“) an OpenStreetMap (Nominatim).', [], $action);
+		}
+		$assistantOn = (bool)($this->assistant->configuration()['assistantEnabled'] ?? true);
+		$contactsOn = $this->contactsManager?->isEnabled() ?? false;
+		$reach = $this->research->reachability(true);
+		$proxy = trim($this->config->getSystemValueString('proxy', ''));
+		$details = [
+			'Dienst: OpenStreetMap/Nominatim (OpenStreetMap Foundation, Vereinigtes Königreich)',
+			'Erreichbarkeit: ' . $reach['message'],
+			'Proxy in config.php: ' . ($proxy !== '' ? 'eingetragen' : 'keiner'),
+			'Kennung der App (User-Agent): ' . $this->research->userAgent(),
+			'Kontakt-E-Mail für OpenStreetMap: ' . ($this->research->contactEmail() !== '' ? 'hinterlegt' : 'keine (optional)'),
+			'Bestatter-Assistent: ' . ($assistantOn ? 'eingeschaltet' : 'ausgeschaltet'),
+			'Nextcloud Kontakte: ' . ($contactsOn ? 'verfügbar' : 'nicht verfügbar'),
+			'Begrenzung: höchstens 1 Anfrage je Sekunde, gleiche Suchen 24 Stunden zwischengespeichert',
+		];
+		$problems = [];
+		$hints = [];
+		if ($reach['status'] === 'ERROR') {
+			$problems[] = 'OpenStreetMap ist vom Nextcloud-Server aus nicht erreichbar';
+			$hints[] = 'Ausgehende HTTPS-Verbindungen (Port 443) zu nominatim.openstreetmap.org freigeben bzw. den Proxy unter „proxy“ in config.php eintragen; im Container DNS prüfen.';
+		}
+		if (!$assistantOn) {
+			$problems[] = 'der Bestatter-Assistent ist ausgeschaltet – die Recherche wird nur dort aufgerufen';
+			$hints[] = 'Unter Administration → Assistenz „Bestatter-Assistent aktivieren“ einschalten.';
+		}
+		if (!$contactsOn) {
+			$problems[] = 'Nextcloud Kontakte ist nicht verfügbar – Treffer können nicht ins Adressbuch übernommen werden';
+			$hints[] = 'Die Nextcloud-App „Kontakte“ aktivieren.';
+		}
+		if ($problems === []) {
+			return $this->check('web_research', $label, 'OK', 'Eingeschaltet. ' . $reach['message'] . ' Aufruf im Bestatter-Assistenten, z. B. „Recherchiere Standesamt in Bremen und lege einen Kontakt an“.', 'Im Datenschutzhinweis bzw. Verarbeitungsverzeichnis die Übermittlung des Suchtextes an die OpenStreetMap Foundation aufführen.', $details, $action);
+		}
+		return $this->check('web_research', $label, $reach['status'] === 'ERROR' ? 'ERROR' : 'WARN', 'Eingeschaltet, aber ' . implode('; ', $problems) . '.', implode(' ', $hints), $details, $action);
 	}
 
 	private function orphanCheck(): array {
@@ -702,12 +745,6 @@ class StabilizationService {
 			? $legacy . ' Markierung(en) stammen aus dem Altbestand vor 0.31.5 und müssen fachlich geprüft werden; die Systemprüfung ändert keinen Status automatisch.'
 			: 'Seit 0.31.5 wird eine Löschung nur noch aus einem echten Kalender-Löschereignis übernommen und verändert den fachlichen Status nicht.';
 		return $this->check('remote_deleted', 'Extern gelöschte Einträge', 'WARN', $message, $hint);
-	}
-
-	private function countCheck(string $key, string $label, string $table, string $where, string $noun, bool $warning, string $hint = '', ?array $action = null): array {
-		$query = $this->db->getQueryBuilder();
-		$count = (int)$query->select($query->func()->count('id', 'count'))->from($table)->where($where)->executeQuery()->fetchOne();
-		return $this->check($key, $label, $count === 0 ? 'OK' : ($warning ? 'WARN' : 'ERROR'), $count === 0 ? 'Keine Auffälligkeiten gefunden.' : $count . ' ' . $noun . '.', $count === 0 ? '' : $hint, $count === 0 ? [] : ['Betroffene Datensätze: ' . $count], $count === 0 ? null : $action);
 	}
 
 	/** 0.70.0 (OP-040): Mehrbenutzerbetrieb braucht die gemeinsame Fallablage. */

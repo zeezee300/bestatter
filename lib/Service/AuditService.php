@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserSession;
@@ -327,6 +328,27 @@ class AuditService {
 				->where($activity->expr()->eq('app', $activity->createNamedParameter(Application::APP_ID)))
 				->andWhere($activity->expr()->eq('object_type', $activity->createNamedParameter('bestatter_case')))
 				->andWhere($activity->expr()->eq('object_id', $activity->createNamedParameter($caseId)))
+				->executeStatement();
+		}
+		return $count;
+	}
+
+	/**
+	 * 0.92.14: Inhalte einzelner gelöschter Objekte leeren (z. B. Termine und Aufgaben nach Fristablauf). Die Zeilen und
+	 * die Hash-Kette bleiben; der Hash umfasst die Inhalte nicht.
+	 * @param list<string> $objectTypes
+	 * @param list<int> $objectIds
+	 */
+	public function redactObjects(array $objectTypes, array $objectIds): int {
+		$count = 0;
+		$types = array_values(array_unique(array_map('strtoupper', $objectTypes)));
+		foreach (array_chunk(array_values(array_unique(array_map('intval', $objectIds))), 500) as $chunk) {
+			$query = $this->db->getQueryBuilder();
+			$count += $query->update('bestatter_audit_log')
+				->set('before_data', $query->createNamedParameter(null))
+				->set('after_data', $query->createNamedParameter(null))
+				->where($query->expr()->in('object_type', $query->createNamedParameter($types, IQueryBuilder::PARAM_STR_ARRAY)))
+				->andWhere($query->expr()->in('object_id', $query->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
 				->executeStatement();
 		}
 		return $count;

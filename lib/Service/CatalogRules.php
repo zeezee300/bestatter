@@ -151,8 +151,8 @@ final class CatalogRules {
 	 * Unterpositionen, damit jede Position ihre eigene Steuerklasse behält (anteilige
 	 * Steuerverteilung). Rundungsdifferenzen trägt eine Position mit Menge 1 („Anker“).
 	 *
-	 * @param array<string, array{listLineCents:int, quantityMilli:int, anchor:bool}> $lines
-	 * @return array<string, int> Einzelpreis je Schlüssel in Cent
+	 * @param array<array-key, array{listLineCents:int, quantityMilli:int, anchor:bool}> $lines
+	 * @return array<array-key, int> Einzelpreis je Schlüssel in Cent (Schlüssel wie in $lines)
 	 */
 	public static function allocate(int $targetCents, array $lines): array {
 		if ($lines === []) {

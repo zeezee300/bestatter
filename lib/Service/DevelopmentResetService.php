@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Service;
 
-use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IDBConnection;
-use OCP\IGroupManager;
 use OCP\Server;
 
 /**
@@ -47,8 +44,6 @@ class DevelopmentResetService {
 
 	public function __construct(
 		private IDBConnection $db,
-		private IRootFolder $rootFolder,
-		private IGroupManager $groupManager,
 		private IConfig $config,
 		private InstallationConfigService $installationConfig,
 		private CaseStorageService $storage,
@@ -237,37 +232,6 @@ class DevelopmentResetService {
 			}
 		}
 		return $labels;
-	}
-
-	private function bestatterUserIds(): array {
-		$uids = [];
-		foreach (array_unique([$this->installationConfig->memberGroup(), ...$this->installationConfig->adminGroups()]) as $groupName) {
-			$group = $this->groupManager->get($groupName);
-			if ($group === null) {
-				continue;
-			}
-			foreach ($group->getUsers() as $user) {
-				$uids[$user->getUID()] = $user->getUID();
-			}
-		}
-		$uids = array_values($uids);
-		sort($uids, SORT_NATURAL | SORT_FLAG_CASE);
-		return $uids;
-	}
-
-	private function existingPath(Folder $base, string $relativePath): ?Folder {
-		$folder = $base;
-		foreach (explode('/', trim($relativePath, '/')) as $name) {
-			if ($name === '' || !$folder->nodeExists($name)) {
-				return null;
-			}
-			$node = $folder->get($name);
-			if (!$node instanceof Folder) {
-				return null;
-			}
-			$folder = $node;
-		}
-		return $folder;
 	}
 
 	private function tableCounts(): array {

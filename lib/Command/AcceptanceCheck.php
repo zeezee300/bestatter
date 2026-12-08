@@ -8,7 +8,6 @@ use OCA\Bestatter\AppInfo\Application;
 use OCA\Bestatter\Service\AuditService;
 use OCA\Bestatter\Service\StabilizationService;
 use OCA\Bestatter\Service\TeamService;
-use OCP\IGroupManager;
 use OCP\IUserManager;
 use OCP\IUserSession;
 use Symfony\Component\Console\Command\Command;
@@ -20,7 +19,6 @@ use Symfony\Component\Console\Output\OutputInterface;
 class AcceptanceCheck extends Command {
 	public function __construct(
 		private IUserManager $users,
-		private IGroupManager $groups,
 		private IUserSession $userSession,
 		private TeamService $team,
 		private StabilizationService $stabilization,

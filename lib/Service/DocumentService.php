@@ -1036,10 +1036,11 @@ class DocumentService {
 		];
 		$pdfNode = null;
 		// Pflicht zur normativen Prüfung nicht erfüllt: kein ungeprüftes Rechnungs-PDF im Fallordner zurücklassen.
-		$fail = function (string $message, ?\Throwable $previous = null) use (&$pdfNode): never {
-			if ($pdfNode !== null) {
+		// 0.92.10: Das PDF wird ausdrücklich übergeben statt per Referenz eingefangen (für die statische Analyse nachvollziehbar).
+		$fail = static function (string $message, ?\OCP\Files\File $pdf = null, ?\Throwable $previous = null): never {
+			if ($pdf !== null) {
 				try {
-					$pdfNode->delete();
+					$pdf->delete();
 				} catch (\Throwable) {
 				}
 			}
@@ -1069,7 +1070,7 @@ class DocumentService {
 			} catch (\Throwable $error) {
 				$output['embedError'] = $error->getMessage();
 				if ($required) {
-					$fail('Die ZUGFeRD-Rechnung konnte nicht erzeugt werden (Einbettung der XML in das PDF): ' . $error->getMessage(), $error);
+					$fail('Die ZUGFeRD-Rechnung konnte nicht erzeugt werden (Einbettung der XML in das PDF): ' . $error->getMessage(), $pdfNode, $error);
 				}
 			}
 		} elseif ($required) {
@@ -1103,13 +1104,13 @@ class DocumentService {
 				$output['normativeError'] = $error->getMessage();
 			}
 			if ($required && $output['normativeValidation'] === 'INVALID') {
-				$fail('Die normative E-Rechnungsprüfung (Mustang) hat Fehler gemeldet; die Rechnung wurde nicht ausgegeben. Details im Prüfbericht „' . $reportName . '“ im Abrechnungsordner.');
+				$fail('Die normative E-Rechnungsprüfung (Mustang) hat Fehler gemeldet; die Rechnung wurde nicht ausgegeben. Details im Prüfbericht „' . $reportName . '“ im Abrechnungsordner.', $pdfNode);
 			}
 			if ($required && $output['normativeValidation'] === 'ERROR') {
-				$fail('Die verpflichtende normative E-Rechnungsprüfung konnte nicht ausgeführt werden: ' . (string)$output['normativeError']);
+				$fail('Die verpflichtende normative E-Rechnungsprüfung konnte nicht ausgeführt werden: ' . (string)$output['normativeError'], $pdfNode);
 			}
 		} elseif ($required) {
-			$fail('Die normative E-Rechnungsprüfung ist verpflichtend, aber der Mustang-Validator ist nicht verfügbar.');
+			$fail('Die normative E-Rechnungsprüfung ist verpflichtend, aber der Mustang-Validator ist nicht verfügbar.', $pdfNode);
 		}
 		if ($output['normativeValidation'] === 'PENDING') {
 			$output['normativeValidation'] = 'SKIPPED';
@@ -1305,7 +1306,7 @@ class DocumentService {
 		$statusLabel = trim((string)$outputStatusLabel);
 		if ($statusLabel === '') {
 			$statusLabel = match ($status) {
-				'FINAL' => 'Final', 'UNTERSCHRIEBEN' => 'Unterschrieben', default => 'Entwurf'
+				'FINAL' => 'Final', default => 'Entwurf' // 0.92.10: „Unterschrieben“ ist kein Status mehr (STATUSES)
 			};
 		}
 		$statusLabel = $this->safeOutputTitle($statusLabel);
@@ -1789,7 +1790,7 @@ class DocumentService {
 	 */
 	public function generateSignedOrder(array $case, string $signaturePng): array {
 		$size = @getimagesizefromstring($signaturePng);
-		if (!is_array($size) || (int)($size[2] ?? 0) !== IMAGETYPE_PNG || (int)$size[0] <= 0 || (int)$size[1] <= 0) {
+		if (!is_array($size) || $size[2] !== IMAGETYPE_PNG || (int)$size[0] <= 0 || (int)$size[1] <= 0) {
 			throw new \InvalidArgumentException('Die Unterschrift wurde nicht als gültiges Bild übermittelt.');
 		}
 		$this->orderSignature = ['png' => $signaturePng, 'width' => (int)$size[0], 'height' => (int)$size[1]];
@@ -1836,14 +1837,6 @@ class DocumentService {
 		$zip->addFromString('word/_rels/document.xml.rels', $rels);
 		$zip->addFromString('[Content_Types].xml', $types);
 		$zip->addFromString(self::SIGNATURE_MEDIA, $signature['png']);
-	}
-
-	private function folder(Folder $parent, string $name): Folder {
-		$node = $parent->nodeExists($name) ? $parent->get($name) : $parent->newFolder($name);
-		if (!$node instanceof Folder) {
-			throw new \RuntimeException('„' . $name . '“ ist eine Datei, erwartet wird ein Ordner. Bitte die Datei umbenennen oder entfernen.');
-		}
-		return $node;
 	}
 
 	private function template(Folder $folder, string $name, string $namespace = '', bool $regionalTemplateRequired = false): mixed {

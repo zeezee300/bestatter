@@ -32,6 +32,8 @@ class CountryConfigurationService {
 		$this->ensureSeedData();
 		$query = $this->db->getQueryBuilder();
 		$rows = $query->select('*')->from('bestatter_country_profiles')->orderBy('country_code', 'ASC')->executeQuery()->fetchAllAssociative();
+		// 0.92.10: Deutschland zuerst (Heimatmarkt), danach alphabetisch nach Ländercode.
+		usort($rows, static fn (array $a, array $b): int => [(string)$a['country_code'] !== 'DE', (string)$a['country_code']] <=> [(string)$b['country_code'] !== 'DE', (string)$b['country_code']]);
 		return array_map(fn (array $row): array => $this->map($row), $rows);
 	}
 
@@ -59,7 +61,7 @@ class CountryConfigurationService {
 			}
 		}
 		sort($rates, SORT_NUMERIC);
-		return array_values($rates);
+		return $rates;
 	}
 
 	public function save(string $countryCode, array $data): array {

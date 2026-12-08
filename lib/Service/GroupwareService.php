@@ -51,6 +51,15 @@ class GroupwareService {
 		}
 
 		$meta = is_array($record['data'] ?? null) ? $record['data'] : [];
+		// 0.92.14: Aus den Kalendern genommene Einträge (Fall seit Monaten abgeschlossen, RecordCleanupService) speichert die
+		// App nur bei sich, solange der Fall abgeschlossen oder storniert ist. Ist der Fall wieder offen, schreibt das
+		// Speichern den Eintrag erneut in die Kalender (Kennzeichen entfällt).
+		if (RecordCleanupService::isArchived($meta)) {
+			if ($this->caseClosed((int)($record['caseId'] ?? 0))) {
+				return $this->records->update((int)$record['id'], (string)$record['title'], (string)($record['date'] ?? ''), (string)($record['status'] ?? 'OFFEN'), json_encode($meta, JSON_THROW_ON_ERROR), (int)($record['caseId'] ?? 0), $ownerUid !== null && $ownerUid !== '' ? $ownerUid : null);
+			}
+			unset($meta[RecordCleanupService::MARKER]);
+		}
 		$previousCopies = (array)($meta['nextcloudCopies'] ?? []);
 		$uid = (string)($meta['nextcloud']['uid'] ?? '');
 		if ($uid === '') {
@@ -986,6 +995,18 @@ class GroupwareService {
 			$params['taskId'] = $recordId;
 		}
 		return $base . (str_contains($base, '?') ? '&' : '?') . http_build_query($params);
+	}
+
+	/** 0.92.14: Fall abgeschlossen, storniert oder anonymisiert (bzw. nicht mehr vorhanden). */
+	private function caseClosed(int $caseId): bool {
+		if ($caseId <= 0) {
+			return false;
+		}
+		try {
+			return in_array(strtoupper((string)($this->cases->getCase($caseId)['status'] ?? '')), [...RecordCleanupService::CLOSED_CASE_STATUSES, 'ANONYMISIERT'], true);
+		} catch (\Throwable) {
+			return true;
+		}
 	}
 
 	private function resolveCase(int $caseId, string $caseNumber): ?array {

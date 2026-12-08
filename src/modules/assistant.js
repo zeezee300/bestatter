@@ -258,7 +258,15 @@ export function createAssistantModule(ctx) {
 			if (choice.kind === 'navigation') return `<article><div><b>${esc(choice.label)}</b><span>${esc(choice.description || '')}</span></div><button type="button" class="bp-primary assistant-intent-choice" data-confirmation-token="${esc(choice.confirmationToken || '')}">Öffnen</button></article>`
 			const duplicateText = data.duplicates?.length ? `Mögliche Dublette: ${data.duplicates.map((item) => item.title).join(', ')}` : ''
 			return `<article><div><b>${esc(choice.label)}</b><span>${esc(choice.description || '')}</span><small>Quelle: <a href="${esc(data.sourceUrl || '#')}" target="_blank" rel="noopener noreferrer">${esc(data.sourceName || 'Webrecherche')}</a> · abgerufen ${esc(data.retrievedAt || '')}</small>${data.needsOfficialVerification ? '<small class="bp-warning">Bitte Anschrift anhand der offiziellen Behördenwebsite prüfen.</small>' : ''}${duplicateText ? `<small class="bp-error">${esc(duplicateText)}</small>` : ''}</div><button type="button" class="bp-primary assistant-intent-choice assistant-contact-choice" data-confirmation-token="${esc(choice.confirmationToken || '')}" ${duplicateText ? 'disabled' : ''}>Geprüft ins Adressbuch übernehmen</button></article>`
-		}).join('')}</div>`
+		}).join('')}${assistantAttribution(choices)}</div>`
+	}
+
+	/** 0.92.12: Quellenangabe für Treffer der Internetrecherche (Nutzungsbedingung von OpenStreetMap), einmal je Liste. */
+	function assistantAttribution(choices = []) {
+		const source = choices.map((choice) => choice.data || {}).find((data) => data.attribution)
+		if (!source) return ''
+		const url = /^https:\/\//.test(source.attributionUrl || '') ? source.attributionUrl : 'https://www.openstreetmap.org/copyright'
+		return `<p class="bp-muted bp-assistant-attribution">Kartendaten: <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(source.attribution)}</a>${source.fromCache ? ' · aus dem Zwischenspeicher (bis 24 Stunden alt)' : ''}</p>`
 	}
 
 	// 0.90.2: Bedienungsfragen und nicht erkannte Anfragen beantwortet die Bedienhilfe (Handbuch); ohne passenden Hilfetext
@@ -327,7 +335,7 @@ export function createAssistantModule(ctx) {
 		<aside id="assistant-sidebar" class="bp-assistant-sidebar ${side.open ? 'open' : ''}" aria-hidden="${side.open ? 'false' : 'true'}" aria-label="Bestatter-Assistent">
 			<header><div><p class="bp-eyebrow">Fallbezogene Hilfe</p><h2>Bestatter-Assistent</h2></div><button type="button" class="bp-icon-button" id="assistant-sidebar-close" aria-label="Assistent schließen">×</button></header>
 			<p class="bp-muted">Funktioniert auch ohne KI-Anbieter. Schreibende Vorschläge werden niemals ohne Ihre ausdrückliche Bestätigung ausgeführt.</p>
-			<div class="bp-assistant-quick" aria-label="Schnellfragen"><button type="button" data-assistant-question="Was ist heute fällig?">Mein Arbeitstag</button><button type="button" data-assistant-question="Suche Fall ">Fall suchen</button><button type="button" data-assistant-question="Welche Angaben fehlen in diesem Fall?">Fehlende Angaben</button><button type="button" data-assistant-question="Öffne die Stammdaten dieses Falls">Stammdaten</button><button type="button" data-assistant-question="Öffne die Leistungen dieses Falls">Leistungen</button><button type="button" data-assistant-question="Bereite eine Abmeldung vor">Abmeldung</button><button type="button" data-assistant-question="Ist der Fall für die Schlussrechnung vollständig?">Rechnungsbereitschaft</button><button type="button" data-assistant-question="Welche Dokumentausgaben kann ich für diesen Fall erzeugen?">Dokument ausgeben</button><button type="button" data-assistant-question="Welche Dokumente sind für diesen Fall eingegangen?">Eingegangene Dokumente</button><button type="button" data-assistant-question="Was liegt im Belegeingang?">Belegeingang</button>${isAdmin() ? '<button type="button" data-assistant-question="Ist Paperless richtig eingerichtet?">Paperless prüfen</button>' : ''}</div>
+			<div class="bp-assistant-quick" aria-label="Schnellfragen"><button type="button" data-assistant-question="Was ist heute fällig?">Mein Arbeitstag</button><button type="button" data-assistant-question="Suche Fall ">Fall suchen</button><button type="button" data-assistant-question="Welche Angaben fehlen in diesem Fall?">Fehlende Angaben</button><button type="button" data-assistant-question="Öffne die Stammdaten dieses Falls">Stammdaten</button><button type="button" data-assistant-question="Öffne die Leistungen dieses Falls">Leistungen</button><button type="button" data-assistant-question="Bereite eine Abmeldung vor">Abmeldung</button><button type="button" data-assistant-question="Ist der Fall für die Schlussrechnung vollständig?">Rechnungsbereitschaft</button><button type="button" data-assistant-question="Welche Dokumentausgaben kann ich für diesen Fall erzeugen?">Dokument ausgeben</button><button type="button" data-assistant-question="Welche Dokumente sind für diesen Fall eingegangen?">Eingegangene Dokumente</button><button type="button" data-assistant-question="Was liegt im Belegeingang?">Belegeingang</button>${state.assistantConfiguration?.webResearchEnabled ? '<button type="button" data-assistant-template="Recherchiere Standesamt in " title="Öffentliche Stelle (Standesamt, Friedhof, Krematorium …) bei OpenStreetMap suchen und als Kontakt vorbereiten – Ort ergänzen und mit Enter prüfen">Stelle recherchieren</button>' : ''}${isAdmin() ? '<button type="button" data-assistant-question="Ist Paperless richtig eingerichtet?">Paperless prüfen</button>' : ''}</div>
 			<form id="assistant-sidebar-command"><label class="bp-assistant-case-field"><span>Fallbezug</span><select name="caseId" title="${esc(selectedCaseLabel)}"><option value="0">Kein Fall ausgewählt</option>${caseOptions}</select><small aria-live="polite">${esc(selectedCaseLabel)}</small></label><label><span>Frage oder Arbeitsauftrag</span><textarea name="input" rows="4" placeholder="Zum Beispiel: Was ist heute fällig?">${esc(side.command)}</textarea><small>Enter startet die Prüfung · Umschalt+Enter fügt eine neue Zeile ein.</small></label><button class="bp-primary">Prüfen</button></form>
 			<div class="bp-assistant-response" role="status" aria-live="polite">${assistantPreview(preview, side.help)}</div>
 			<footer><small>Der Assistent arbeitet mit geprüften fachlichen Regeln; es werden keine Falldaten an eine Text-KI übermittelt.</small></footer>
@@ -365,6 +373,15 @@ export function createAssistantModule(ctx) {
 		document.querySelectorAll('[data-assistant-question]').forEach((button) => button.addEventListener('click', async () => {
 			state.assistantSidebar.command = button.dataset.assistantQuestion
 			await requestSidebarPreview()
+		}))
+		// 0.92.12: Vorlage in das Eingabefeld schreiben statt sofort zu prüfen – der Ort wird noch ergänzt.
+		document.querySelectorAll('[data-assistant-template]').forEach((button) => button.addEventListener('click', () => {
+			state.assistantSidebar.command = button.dataset.assistantTemplate
+			const input = document.querySelector('#assistant-sidebar-command textarea[name="input"]')
+			if (!input) return
+			input.value = state.assistantSidebar.command
+			input.focus()
+			input.setSelectionRange(input.value.length, input.value.length)
 		}))
 		document.getElementById('assistant-sidebar-execute')?.addEventListener('click', executeSidebarIntent)
 		document.querySelectorAll('.assistant-intent-choice').forEach((button) => button.addEventListener('click', () => executeSidebarIntent(button.dataset.confirmationToken)))

@@ -71,6 +71,7 @@ final class DatabaseLocks {
 		return (int)$value;
 	}
 
+	/** @phpstan-impure Ändert den Zähler – zwei Aufrufe liefern nicht dasselbe Ergebnis. */
 	private static function increment(IDBConnection $db, string $key): int {
 		$query = $db->getQueryBuilder();
 		$query->update(self::SEQUENCE_TABLE)

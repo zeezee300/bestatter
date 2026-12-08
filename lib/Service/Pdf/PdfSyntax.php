@@ -134,7 +134,8 @@ final class PdfSyntax {
 		while ($pos < $length) {
 			$char = $data[$pos++];
 			if ($char === '\\') {
-				$next = $data[$pos++] ?? '';
+				$next = $pos < $length ? $data[$pos] : '';
+				$pos++;
 				$map = ['n' => "\n", 'r' => "\r", 't' => "\t", 'b' => "\x08", 'f' => "\x0C", '(' => '(', ')' => ')', '\\' => '\\'];
 				if (isset($map[$next])) {
 					$out .= $map[$next];

@@ -2,6 +2,45 @@
 
 Je Version ein Abschnitt `## x.y.z – Titel` (Format des Nextcloud App Stores).
 
+## 0.92.14 – Erledigte Termine und Aufgaben aufräumen
+
+- **Kalender aufräumen:** Sechs Monate nach dem Fallabschluss nimmt die App erledigte Termine und Aufgaben abgeschlossener und stornierter Fälle aus den Nextcloud-Kalendern und Aufgabenlisten, auch die Kopien bei weiteren Zuständigen. In der Fallakte bleiben sie und tragen „aus dem Kalender genommen (Fall abgeschlossen)“; der Fall-Verlauf nennt die Anzahl. Offene und künftige Einträge bleiben im Kalender. Wird der Fall wieder geöffnet, schreibt Speichern den Eintrag erneut in den Kalender. Läuft täglich automatisch; einstellbar unter Administration → Systemprüfung → „Datenschutz und Betriebsverfahren“ („Kalender aufräumen“, 1 bis 60 Monate), von Hand mit `occ bestatter:calendar-archive`.
+- **Eigene Löschfristen:** „Erledigte Einträge ohne Fallbezug löschen nach“ (Standard 1 Jahr) und „Termine und Aufgaben abgeschlossener Fälle löschen nach“ (Standard 0 = erst mit dem Fall; ohne Legal Hold und Vorsorgen). Gelöscht wird in App und Kalendern, die Protokollinhalte werden geleert. Wie bei Fällen nur bei eingeschalteter Aufbewahrungsprüfung mit `occ bestatter:retention` (neu: `--scope=records` bzw. `--scope=cases`); die Kachel „Termine und Aufgaben löschen“ zeigt die Vorschau.
+- **Zurückholen:** Ein aus der Sicherung zurückgeholter Fall legt bereits herausgenommene Termine und Aufgaben nicht erneut in die Kalender.
+
+## 0.92.13 – Fall aus Dokument anlegen, Anlagevorlagen
+
+- **Neuer Anlage-Dialog:** „Neuen Sterbefall anlegen“, „Neuen Auftrag anlegen“ und „Neue Vorsorge anlegen“ öffnen einen gemeinsamen Dialog. Unter „Fall aus Dokument anlegen“ laden Sie einen Erfassungsbogen oder ein anderes Dokument (PDF oder Foto) hoch; die Texterkennung bietet die erkannten Angaben mit Häkchen zur Übernahme an und belegt leere Felder vor. Das Dokument wird in der Akte unter „Dokumente“ abgelegt.
+- **Vorlage:** Im selben Dialog wählen Sie eine Anlagevorlage wie „Erdbestattung mit Trauerfeier“ oder „Feuerbestattung mit Urnentrauerfeier“. Sie setzt Bestattungsvariante und Trauerfeier (bei Vorsorgen als Bestattungswunsch, bei Aufträgen zusätzlich die Auftragsart) und übernimmt die hinterlegten Leistungen und Pakete als Entwurf, im Sterbefall auf Wunsch mit den typischen Fremdkosten. Bei Vorsorgen übernimmt das Dokument nur Angaben zur vorsorgenden Person; das Geburtsdatum bleibt Pflicht. Unter der Auswahl steht, was die Vorlage bewirkt.
+- **Weiter erfassen:** „Anlegen und weiter erfassen“ öffnet die neue Akte direkt in den Stammdaten; ein Hinweis oben nennt, was übernommen wurde. „Leere Erfassungsmaske“ führt wie bisher ohne Dialog in die Erfassung eines Sterbefalls.
+- **Customizing → Anlagevorlagen:** Vorlagen pflegen Bestatter-Administratoren mit Bezeichnung, Beschreibung, Geltung (Sterbefälle, Aufträge, Vorsorgen), Bestattungsvariante, Trauerfeier, Auftragsart und Leistungen. Das Standard-Einrichtungspaket bringt zehn Beispielvorlagen mit (zwei davon für Vorsorgen); das Einrichtungspaket überträgt Anlagevorlagen und jetzt auch die Auftragsarten.
+
+## 0.92.12 – Internetrecherche öffentlicher Stellen
+
+- **Stelle recherchieren:** Ist die kontrollierte Internetrecherche eingeschaltet, bietet der Bestatter-Assistent die Schnellwahl „Stelle recherchieren“. Sie schreibt *Recherchiere Standesamt in* ins Eingabefeld; Art und Ort ergänzen, mit Enter prüfen. Der Assistent versteht außerdem mehr Formulierungen („Finde das Krematorium in Bremen“, „Suche den Friedhof Riensberg und lege einen Kontakt an“, „Recherchiere Amtsgericht Bremen“) und mehr Arten öffentlicher Stellen (Gerichte, Kirchengemeinden, Krankenhäuser, Pflegeheime …). Ein Ort ohne „in“ („Standesamt Bremen-Mitte“) genügt.
+- **Übernommene Kontakte:** Treffer erhalten Kategorien wie *Standesämter*, *Friedhöfe* oder *Krematorien* und erscheinen damit in den Auswahllisten der Stammdaten (bisher nicht). Die Notiz des Kontakts nennt Quelle, Link und Abrufdatum.
+- **Verständliche Meldungen:** Ist die Recherche ausgeschaltet oder OpenStreetMap nicht erreichbar, sagt der Assistent das in klaren Worten und nennt den nächsten Schritt.
+- **Systemprüfung:** Neuer Eintrag „Internetrecherche öffentlicher Stellen“ – Erreichbarkeit von OpenStreetMap vom Server aus, Proxy, Nextcloud Kontakte und Bestatter-Assistent.
+- **Nutzungsregeln von OpenStreetMap:** höchstens eine Anfrage je Sekunde, gleiche Suchen bis zu 24 Stunden aus dem Zwischenspeicher, eindeutige Kennung der App, optionale „Kontakt-E-Mail für OpenStreetMap (optional)“ und die Quellenangabe *© OpenStreetMap-Mitwirkende* bei den Treffern.
+
+## 0.92.11 – Rechnungsversand setzt den Status, ruhigere Abrechnungsprüfung
+
+- **Rechnung per E-Mail versendet:** Wird eine freigegebene Rechnung (auch Stornorechnung oder Gutschrift) im Reiter „Dokumente“ mit „Mit Geschäfts-Postfach senden“ verschickt und vom Mailserver angenommen, steht sie im Reiter „Finanzen“ automatisch auf „versendet“ – wie bei den Abmeldungen. „Versand dokumentieren“ bleibt für den Versand per Post oder aus dem eigenen Mailprogramm; die Rückfrage dort sagt das jetzt so (bisher: „Die App versendet keine E-Mail“).
+- **Abrechnungsprüfung:** Noch nicht erbrachte Leistungen erscheinen gesammelt als ein blauer Hinweis „Noch nicht erbracht“ statt als je ein rotes „KRITISCH“; das Ergebnis lautet dann „Leistungen offen“. Für eine Teilrechnung ist das kein Hindernis, vor der Schlussrechnung prüft der Dialog weiterhin streng.
+- **Barrierefreiheit:** Die automatischen Feldnamen in Tabellen trennen Bezeichnung und Nummer mit einem Leerzeichen („Überführung im Stadtgebiet 11010“).
+
+## 0.92.10 – Schnellerer Start, Leistungszeitraum, Bedienung und Barrierefreiheit
+
+- **Schnellerer Start:** Die App lädt ihre Kataloge (Artikel, Niederlassungen, Vorlagen, Terminarten, Zuschläge, Marker …) beim Öffnen in einer einzigen Abfrage statt in sechzehn. Statt 29 Abfragen sind es beim Start noch 11; der Server hat dafür nur noch rund ein Fünftel der Arbeit. Direkt nach dem Start werden Aufgaben, Termine und der Arbeitstag nicht mehr ein zweites Mal geladen, wenn die Synchronisation mit Nextcloud nichts Neues gebracht hat.
+- **Aufgaben und Termine:** Die Hauptansichten laden erledigte Aufgaben sowie bestätigte, abgesagte und erledigte Termine nur aus den letzten 90 Tagen; offene Einträge erscheinen immer. „Ältere Einträge laden“ unter der Liste holt den Rest dazu. In der Fallakte stehen weiter alle Einträge des Falls. So bleibt der Start auch mit vielen Fällen schnell.
+- **Leistungszeitraum der Rechnung:** Der Rechnungsdialog schlägt den Zeitraum aus dem Fall vor – vom Auftragsdatum bzw. dem ersten Termin ab dem Sterbetag (etwa der Überführung) bis zum letzten stattgefundenen Termin (etwa der Beisetzung). Bisher endete er immer am Tag der Rechnungsvorbereitung. Unter den Datumsfeldern steht, woraus der Vorschlag stammt.
+- **Barrierefreiheit:** Eingabe- und Auswahlfelder in Tabellen (z. B. Terminplanung und Zuschlagsstaffeln im Customizing) haben jetzt Namen für Screenreader aus Spalte und Zeile, etwa „Dauer – Trauerfeier“. Kleine Überschriften wie „FALLAKTE“ und die Fallnummern im Dashboard haben ausreichend Kontrast; Links im Text sind unterstrichen.
+- **Assistent-Knopf:** Am Ende jeder Seite bleibt unter dem schwebenden Knopf „Assistent“ Platz, sodass er kein Feld und keinen „Speichern“-Knopf mehr verdeckt.
+- **Pflichtfelder:** Vor- und Nachname eines neuen Sterbefalls (bei Aufträgen der Name) sind mit * als Pflichtfeld gekennzeichnet.
+- **Preise:** Preisfelder in den Leistungen und im Artikelstamm zeigen Beträge mit Komma (590,00) und nehmen Komma oder Punkt an; auf Tablets erscheint der Ziffernblock.
+- **Kleinigkeiten:** Unter Länderprofile steht Deutschland an erster Stelle. Defekte Daten beim Speichern melden „Die übermittelten Daten konnten nicht gelesen werden …“ statt „Syntax error“.
+- **Programmcode:** Die statische Prüfung des PHP-Codes ist strenger (PHPStan Stufe 5 statt 3); ungenutzter Code und überflüssige Prüfungen sind entfernt. Am Verhalten der App ändert sich dadurch nichts.
+
 ## 0.92.9 – Rechnungsbild, Vertragsschluss, breite Tabellen, Freigabe mit Rückfrage
 
 - **Rechnung und Korrekturbeleg:** Die Spalte „Leistung“ ist deutlich breiter, Bezeichnungen brechen nicht mehr mitten im Wort um („Einäscherungssarg Kiefer“ statt „Einäscherung/ssarg Kiefer“). Im Fuß stehen USt-IdNr., Steuernummer, Register und Geschäftsführung in einer Zeile; leere Angaben entfallen samt Bezeichnung (bisher z. B. „Geschäftsführung:“ ohne Namen). Unveränderte Vorlagen früherer Versionen ersetzt die App automatisch; eigene Vorlagen können den neuen Platzhalter `{{case.branch_legal_line}}` nutzen.

@@ -6,6 +6,7 @@ namespace OCA\Bestatter\Controller;
 
 use OCA\Bestatter\Service\BusinessMailService;
 use OCA\Bestatter\Service\CaseService;
+use OCA\Bestatter\Service\CommercialService;
 use OCA\Bestatter\Service\DocumentService;
 use OCA\Bestatter\Service\MailTemplateService;
 use OCA\Bestatter\Service\OrderSignatureService;
@@ -14,6 +15,7 @@ use OCA\Bestatter\Service\RecordService;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\IRequest;
+use Psr\Log\LoggerInterface;
 
 /**
  * Zugriff auf alle Endpunkte dieses Controllers ist bereits durch die
@@ -34,6 +36,8 @@ class BusinessMailApiController extends ApiController {
 		private MailTemplateService $templates,
 		private RecordService $records,
 		private OrderSignatureService $signatures,
+		private CommercialService $commercial,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -87,7 +91,35 @@ class BusinessMailApiController extends ApiController {
 			$extra[] = $noticeId;
 		}
 		$result = $this->businessMail->send($case, $recordId, $input, $extra);
+		$result['invoiceStatus'] = ($result['status'] ?? '') === 'ACCEPTED' ? $this->markInvoiceSent($caseId, $recordId) : null;
 		$this->process->reconcileQuietly($caseId);
 		return new DataResponse($result);
+	}
+
+	/**
+	 * 0.92.11: Eine freigegebene Rechnung (auch Storno/Gutschrift), deren PDF der Mailserver angenommen hat, steht danach
+	 * auf „versendet“ – wie bei den Abmeldungen. Vorher musste der Versand zusätzlich von Hand dokumentiert werden, und die
+	 * Rückfrage dort behauptete, die App versende keine E-Mail. Gilt nur für das PDF des Rechnungsabschlusses (invoiceId im
+	 * Dokumenteintrag) und nur aus dem Status FREIGEGEBEN; ein Fehler hier ändert nichts am bereits erfolgten Versand.
+	 */
+	private function markInvoiceSent(int $caseId, int $recordId): ?string {
+		try {
+			$record = $this->records->get($recordId);
+			$invoiceId = (int)($record['data']['invoiceId'] ?? 0);
+			if ($invoiceId <= 0) {
+				return null;
+			}
+			$invoice = $this->commercial->invoiceData($invoiceId);
+			if ((int)$invoice['caseId'] !== $caseId) {
+				return null;
+			}
+			if ($invoice['status'] !== 'FREIGEGEBEN') {
+				return (string)$invoice['status'];
+			}
+			return (string)($this->commercial->transitionInvoice($invoiceId, 'VERSENDET', 'Per E-Mail aus dem Geschäfts-Postfach versendet.')['status'] ?? 'VERSENDET');
+		} catch (\Throwable $error) {
+			$this->logger->warning('Rechnungsstatus nach dem E-Mail-Versand nicht auf „versendet“ gesetzt.', ['caseId' => $caseId, 'recordId' => $recordId, 'exceptionClass' => $error::class]);
+			return null;
+		}
 	}
 }

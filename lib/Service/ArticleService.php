@@ -6,10 +6,7 @@ namespace OCA\Bestatter\Service;
 
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\File;
-use OCP\Files\IRootFolder;
-use OCP\IConfig;
 use OCP\IDBConnection;
-use OCP\IUserSession;
 
 /**
  * Leistungskatalog (Artikelstamm) und Leistungserfassung im Fall.
@@ -25,8 +22,6 @@ class ArticleService {
 
 	public function __construct(
 		private IDBConnection $db,
-		private IRootFolder $rootFolder,
-		private IUserSession $userSession,
 		private AuditService $audit,
 		private InstallationConfigService $installationConfig,
 		private CountryConfigurationService $countryConfiguration,
@@ -36,7 +31,6 @@ class ArticleService {
 		private PriceListService $priceLists,
 		private BomService $boms,
 		private ConfigurationService $configuration,
-		private IConfig $config,
 		private CaseStorageService $storage,
 	) {
 	}
@@ -1009,7 +1003,7 @@ class ArticleService {
 		}
 		$priceOnEntry = CsvTools::flag($input['priceOnEntry'] ?? $input['price_on_entry'] ?? null, (bool)($current['priceOnEntry'] ?? false));
 		$guide = $input['guidePrice'] ?? $input['guide_price'] ?? null;
-		$guideCents = isset($input['guidePriceCents']) ? ($input['guidePriceCents'] === null || $input['guidePriceCents'] === '' ? null : max(0, (int)$input['guidePriceCents'])) : ($guide !== null && trim((string)$guide) !== '' ? $this->moneyToCents($guide) : ($current['guidePriceCents'] ?? null));
+		$guideCents = isset($input['guidePriceCents']) ? ($input['guidePriceCents'] === '' ? null : max(0, (int)$input['guidePriceCents'])) : ($guide !== null && trim((string)$guide) !== '' ? $this->moneyToCents($guide) : ($current['guidePriceCents'] ?? null));
 		$salesInput = $input['salesPrice'] ?? $input['sales_price'] ?? null;
 		$salesCents = isset($input['salesPriceCents']) ? max(0, (int)$input['salesPriceCents']) : ($salesInput !== null && trim((string)$salesInput) !== '' ? $this->moneyToCents($salesInput) : null);
 		$validFrom = CsvTools::date($input['priceValidFrom'] ?? $input['validFrom'] ?? '', 'Preis gültig ab');

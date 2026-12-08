@@ -3,6 +3,7 @@ import { createOrderChoiceFieldsModule } from './order-choice-fields.js'
 import { createMailTemplatesModule } from './mail-templates.js'
 import { createTypicalCostsModule } from './typical-costs.js'
 import { createCaseKindSettingsModule } from './case-kind-settings.js'
+import { createCreationTemplatesModule } from './creation-templates.js'
 import { REFERENCE_TABS, referenceNotice } from './catalog-references.js'
 import { allowedKeys, assignmentIssues, availableInBranch, groupByType, isAssignable, requiredResources, resourceDisplayName, resourceTypeIcon, resourceTypeList, suggestAllowed } from './scheduling-resources.js'
 import { RESOURCE_ICONS, resourceIconSvg } from './resource-icons.js'
@@ -15,6 +16,7 @@ export function createCustomizingModule(ctx) {
 	const mailTemplates = createMailTemplatesModule(ctx) // 0.89.3: Customizing → E-Mail-Vorlagen
 	const typicalCosts = createTypicalCostsModule(ctx) // 0.89.5: Customizing → Fremdkosten
 	const caseKindSettings = createCaseKindSettingsModule(ctx) // 0.89.7: Auftragsarten, Vorsorge
+	const creationTemplates = createCreationTemplatesModule(ctx) // 0.92.13: Anlagevorlagen
 	const api = (...args) => ctx.api(...args)
 	const branchUrl = (...args) => ctx.branchUrl(...args)
 	const deliveryChannels = (...args) => ctx.deliveryChannels(...args)
@@ -298,7 +300,7 @@ export function createCustomizingModule(ctx) {
 
 	function customizing() {
 		// 0.92.0: Marker und Wertelisten stehen unter Stammdaten.
-		const tabs = [['processes', 'Abläufe'], ['document-kinds', 'Dokumentarten'], ['burial-rules', 'Variantenregeln'], ['surcharges', 'Zuschlagsstaffeln'], ['scheduling', 'Terminplanung'], ['documents', 'Dokumentvorlagen'], ['order-choices', 'Ankreuzfelder'], ['typical-costs', 'Fremdkosten'], ['mail-templates', 'E-Mail-Vorlagen'], ['deregistration', 'Abmeldungen'], ['order-types', 'Auftragsarten'], ['precare', 'Vorsorge']]
+		const tabs = [['processes', 'Abläufe'], ['document-kinds', 'Dokumentarten'], ['burial-rules', 'Variantenregeln'], ['surcharges', 'Zuschlagsstaffeln'], ['scheduling', 'Terminplanung'], ['documents', 'Dokumentvorlagen'], ['order-choices', 'Ankreuzfelder'], ['typical-costs', 'Fremdkosten'], ['mail-templates', 'E-Mail-Vorlagen'], ['deregistration', 'Abmeldungen'], ['order-types', 'Auftragsarten'], ['creation-templates', 'Anlagevorlagen'], ['precare', 'Vorsorge']]
 		let body = ''
 		if (state.customizingTab === 'processes') body = ctx.processAdminView ? ctx.processAdminView() : ''
 		else if (state.customizingTab === 'document-kinds') body = ctx.documentKindsAdminView ? ctx.documentKindsAdminView() : ''
@@ -311,6 +313,7 @@ export function createCustomizingModule(ctx) {
 		else if (state.customizingTab === 'typical-costs') body = typicalCosts.view()
 		else if (state.customizingTab === 'deregistration') body = deregistrationTemplatesView()
 		else if (['order-types', 'precare'].includes(state.customizingTab)) body = caseKindSettings.view(state.customizingTab)
+		else if (state.customizingTab === 'creation-templates') body = creationTemplates.view()
 		if (REFERENCE_TABS[state.customizingTab]) body = catalogReferences(REFERENCE_TABS[state.customizingTab]) + body
 		return `<div class="bp-page-head"><div><p class="bp-eyebrow">Administration</p><h2>Customizing</h2></div></div><div class="bp-subtabs">${tabs.map((tab) => `<button class="${state.customizingTab === tab[0] ? 'active' : ''}" data-customizing-tab="${tab[0]}">${tab[1]}</button>`).join('')}</div>${body}`
 	}
@@ -320,6 +323,7 @@ export function createCustomizingModule(ctx) {
 		mailTemplates.bind()
 		typicalCosts.bind()
 		caseKindSettings.bind()
+		creationTemplates.bind()
 		bindAutoKeys()
 		bindScheduling()
 		const bindBurialRule = (row) => row.querySelector('.save-burial-rule')?.addEventListener('click', async () => {

@@ -132,6 +132,7 @@ final class DatevFormat {
 
 	/** UTF-8 → Windows-1252; nicht darstellbare Zeichen werden ersetzt und als Hinweis gemeldet (V-09). */
 	private function encode(string $value): string {
+		$replaced = [];
 		$converted = self::toWindows1252($value, $replaced);
 		foreach ($replaced as $char) {
 			$this->replacements[] = 'Zeichen „' . $char . '“ ist in DATEV (Windows-1252) nicht darstellbar und wurde ersetzt.';
@@ -139,8 +140,11 @@ final class DatevFormat {
 		return $converted;
 	}
 
-	/** @param list<string>|null $replaced */
-	public static function toWindows1252(string $value, ?array &$replaced = null): string {
+	/**
+	 * @param list<string> $replaced
+	 * @param-out list<string> $replaced
+	 */
+	public static function toWindows1252(string $value, array &$replaced = []): string {
 		$replaced = [];
 		$result = '';
 		foreach (mb_str_split($value) as $char) {

@@ -10,6 +10,7 @@ return ['routes' => [
 	['name' => 'dashboardApi#dashboard', 'url' => '/api/dashboard', 'verb' => 'GET'],
 	['name' => 'dashboardApi#personalDay', 'url' => '/api/dashboard/personal-day', 'verb' => 'GET'],
 	['name' => 'dashboardApi#team', 'url' => '/api/team', 'verb' => 'GET'],
+	['name' => 'startupApi#startup', 'url' => '/api/startup', 'verb' => 'GET'], // 0.92.10: Startkataloge in einer Abfrage
 	['name' => 'dashboardApi#systemCheck', 'url' => '/api/system-check', 'verb' => 'GET'],
 	['name' => 'operationsApi#retentionPolicy', 'url' => '/api/operations/retention', 'verb' => 'GET'],
 	['name' => 'operationsApi#saveRetentionPolicy', 'url' => '/api/operations/retention', 'verb' => 'PUT'],
@@ -107,6 +108,10 @@ return ['routes' => [
 	// 0.89.7: Auftragsarten, Vorsorge, Einlösen einer Vorsorge, Auftrag als Sterbefall weiterführen
 	['name' => 'caseKindApi#orderTypes', 'url' => '/api/order-types', 'verb' => 'GET'],
 	['name' => 'caseKindApi#saveOrderTypes', 'url' => '/api/order-types', 'verb' => 'PUT'],
+	['name' => 'caseKindApi#creationTemplates', 'url' => '/api/creation-templates', 'verb' => 'GET'],
+	['name' => 'caseKindApi#creationTemplateSelection', 'url' => '/api/creation-templates/selection', 'verb' => 'GET'],
+	['name' => 'caseKindApi#saveCreationTemplates', 'url' => '/api/creation-templates', 'verb' => 'PUT'],
+	['name' => 'caseKindApi#applyCreationTemplate', 'url' => '/api/cases/{caseId}/creation-template', 'verb' => 'POST'],
 	['name' => 'caseKindApi#precareSettings', 'url' => '/api/precare-settings', 'verb' => 'GET'],
 	['name' => 'caseKindApi#savePrecareSettings', 'url' => '/api/precare-settings', 'verb' => 'PUT'],
 	['name' => 'caseKindApi#precare', 'url' => '/api/cases/{caseId}/precare', 'verb' => 'GET'],

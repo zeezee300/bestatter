@@ -23,7 +23,7 @@ export const HANDBOOK_ADMIN_TABS = {
 export const HANDBOOK_CUSTOMIZING_TABS = {
 	processes: 'customizing-ablaeufe', 'burial-rules': 'customizing-variantenregeln', surcharges: 'customizing-zuschlagsstaffeln',
 	scheduling: 'customizing-terminplanung', documents: 'customizing-dokumentvorlagen', deregistration: 'customizing-abmeldungen', 'document-kinds': 'customizing-dokumentarten', 'order-choices': 'customizing-ankreuzfelder', 'mail-templates': 'customizing-e-mail-vorlagen',
-	'order-types': 'customizing-auftragsarten', precare: 'customizing-vorsorge',
+	'order-types': 'customizing-auftragsarten', precare: 'customizing-vorsorge', 'creation-templates': 'customizing-anlagevorlagen',
 }
 
 // 0.92.0: Einstellungen → Stammdaten (Kapitel „Stammdaten des Betriebs“)

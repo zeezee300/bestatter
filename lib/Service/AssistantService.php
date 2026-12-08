@@ -67,6 +67,7 @@ class AssistantService {
 			'speechInputEnabled' => $this->flag('speech_input_enabled', true),
 			'assistantEnabled' => $this->flag('assistant_enabled', true),
 			'webResearchEnabled' => $this->flag('assistant_web_research_enabled', false),
+			'webResearchContact' => $this->research->contactEmail(),
 			'speechProviderApproved' => $this->flag('speech_provider_approved', false),
 			'ocrProviderApproved' => $this->flag('ocr_provider_approved', false),
 			'audioRetention' => $this->config->getAppValue(Application::APP_ID, 'assistant_audio_retention', 'DELETE_AFTER_TRANSCRIPTION'),
@@ -126,6 +127,7 @@ class AssistantService {
 			['key' => 'DEREGISTRATION', 'label' => 'Abmeldung vorbereiten', 'example' => 'Bereite eine Abmeldung vor', 'writeOperation' => false],
 			['key' => 'SERVICES', 'label' => 'Leistungen und Auftrag', 'example' => 'Öffne die Leistungen dieses Falls', 'writeOperation' => false],
 			['key' => 'INVOICE', 'label' => 'Teil- oder Schlussrechnung vorbereiten', 'example' => 'Prüfe die Schlussrechnung', 'writeOperation' => false],
+			['key' => 'RESEARCH', 'label' => 'Öffentliche Stelle recherchieren', 'example' => 'Recherchiere Standesamt in Bremen und lege einen Kontakt an', 'writeOperation' => true],
 			['key' => 'SYSTEM', 'label' => 'Systemprüfung erklären', 'example' => 'Öffne die Systemprüfung', 'writeOperation' => false],
 		];
 	}
@@ -135,6 +137,14 @@ class AssistantService {
 			if (array_key_exists($input, $data)) {
 				$this->config->setAppValue(Application::APP_ID, $key, filter_var($data[$input], FILTER_VALIDATE_BOOLEAN) ? 'yes' : 'no');
 			}
+		}
+		if (array_key_exists('webResearchContact', $data)) {
+			// 0.92.12: optionale Kontakt-E-Mail für OpenStreetMap (Nominatim); leer = keine Angabe.
+			$contact = trim((string)$data['webResearchContact']);
+			if ($contact !== '' && filter_var($contact, FILTER_VALIDATE_EMAIL) === false) {
+				throw new \InvalidArgumentException('Die Kontakt-E-Mail für die Internetrecherche ist ungültig.');
+			}
+			$this->config->setAppValue(Application::APP_ID, 'assistant_research_contact', $contact);
 		}
 		$retention = strtoupper(trim((string)($data['audioRetention'] ?? 'DELETE_AFTER_TRANSCRIPTION')));
 		if ($retention !== 'DELETE_AFTER_TRANSCRIPTION') {
@@ -445,27 +455,46 @@ class AssistantService {
 			// 0.81.0: eingegangene Dokumente und ausstehende Rückmeldungen eines Falls (rein lesend)
 			[$intent, $label, $answer, $choices] = $this->receivedDocumentsAnswer($caseId);
 		} elseif ($this->isOrganizationResearchRequest($input)) {
+			// 0.92.12: mehr Formulierungen, Ortsangabe auch ohne „in“, verständliche Antworten bei ausgeschalteter oder
+			// nicht erreichbarer Recherche (vorher technische Fehlermeldung).
 			$intent = 'RESEARCH_ORGANIZATION';
 			$label = 'Organisation recherchieren und Kontakt vorbereiten';
 			$write = true;
 			$query = $this->organizationQuery($input);
-			if (!preg_match('/\b(in|aus|bei)\s+[\p{L}][\p{L}\s.-]{1,80}$/iu', $query)) {
-				$requiredInput = ['field' => 'location', 'question' => 'Für welchen Ort oder Bezirk soll die Organisation recherchiert werden?'];
+			$data = ['query' => $query];
+			if (!$this->research->enabled()) {
+				$write = false;
+				/** @var TeamService $team */
+				$team = $this->lazy(TeamService::class);
+				$admin = $team->isBestatterAdmin();
+				$answer = ['title' => 'Internetrecherche ausgeschaltet', 'text' => 'Die Recherche öffentlicher Organisationen ist in dieser Installation nicht eingeschaltet. ' . ($admin ? 'Sie kann unter Administration → Assistenz eingeschaltet werden.' : 'Bitte die Administration ansprechen oder den Kontakt von Hand anlegen.'), 'items' => []];
+				if ($admin) {
+					$choices[] = ['id' => 'assistant-settings', 'kind' => 'navigation', 'label' => 'Administration → Assistenz', 'description' => 'Internetrecherche einschalten', 'confirmationToken' => $this->confirmationToken('NAVIGATE', ['view' => 'administration', 'administrationTab' => 'assistant'])];
+				}
+			} elseif (!self::hasResearchLocation($query)) {
+				$requiredInput = ['field' => 'location', 'question' => 'Für welchen Ort oder Bezirk soll die Organisation recherchiert werden? Zum Beispiel „Standesamt in Bremen-Mitte“.'];
 				$answer = ['title' => 'Ort fehlt', 'text' => $requiredInput['question'], 'items' => []];
 			} else {
-				$results = $this->research->searchOrganizations($query);
-				foreach ($results as $index => $candidate) {
-					$contactData = $candidate;
-					unset($contactData['duplicates'], $contactData['displayName']);
-					$choices[] = [
-						'id' => 'contact-' . ($index + 1), 'label' => $candidate['title'],
-						'description' => $candidate['displayName'], 'data' => $candidate,
-						'confirmationToken' => $this->confirmationToken('CREATE_CONTACT', ['caseId' => $caseId, 'title' => $candidate['title'], 'contact' => $contactData]),
-					];
+				try {
+					$results = $this->research->searchOrganizations($query);
+				} catch (\RuntimeException $error) {
+					$results = null;
+					$write = false;
+					$answer = ['title' => 'Recherche nicht möglich', 'text' => $error->getMessage() . ' Bitte später erneut versuchen oder den Kontakt von Hand anlegen. Die Systemprüfung zeigt, ob der Server OpenStreetMap erreicht.', 'items' => []];
 				}
-				$answer = ['title' => 'Rechercheergebnisse', 'text' => $choices === [] ? 'Es wurde kein passender Eintrag gefunden. Bitte Organisation und Ort genauer angeben.' : 'Bitte genau einen Treffer prüfen. Webdaten werden erst nach Ihrer Bestätigung als Kontakt gespeichert.', 'items' => []];
+				if ($results !== null) {
+					foreach ($results as $index => $candidate) {
+						$contactData = $candidate;
+						unset($contactData['duplicates'], $contactData['displayName'], $contactData['fromCache'], $contactData['attribution'], $contactData['attributionUrl']);
+						$choices[] = [
+							'id' => 'contact-' . ($index + 1), 'label' => $candidate['title'],
+							'description' => $candidate['displayName'], 'data' => $candidate,
+							'confirmationToken' => $this->confirmationToken('CREATE_CONTACT', ['caseId' => $caseId, 'title' => $candidate['title'], 'contact' => $contactData]),
+						];
+					}
+					$answer = ['title' => 'Rechercheergebnisse für „' . $query . '“', 'text' => $choices === [] ? 'Es wurde kein passender Eintrag gefunden. Bitte Organisation und Ort genauer angeben, zum Beispiel „Friedhof Riensberg in Bremen“.' : 'Bitte genau einen Treffer prüfen. Webdaten werden erst nach Ihrer Bestätigung als Kontakt gespeichert.', 'items' => []];
+				}
 			}
-			$data = ['query' => $query];
 		} elseif ($this->isDocumentOutputRequest($input)) {
 			$intent = 'PREPARE_DOCUMENT_OUTPUT';
 			$label = 'Dokumentausgabe prüfen, erzeugen oder öffnen';
@@ -980,19 +1009,60 @@ class AssistantService {
 		return ['RECEIVED_DOCUMENTS', $label, ['title' => 'Eingegangene Dokumente', 'text' => $text, 'items' => $items], $choices];
 	}
 
+	/**
+	 * 0.92.12: Recherche einer öffentlichen Stelle erkennen.
+	 * - „Recherchiere …“ mit einer Organisation (Standesamt, Friedhof, Krematorium, Amtsgericht, Krankenhaus …) genügt.
+	 * - „Suche/Finde …“ mit Organisation oder Adresse und dem Wunsch, einen Kontakt anzulegen („ins Adressbuch“,
+	 *   „lege einen Kontakt an“, „als Kontakt speichern“, „trage … ein“).
+	 * - Ist die Recherche eingeschaltet, reicht „Suche/Finde …“ mit einer Organisation, solange nicht nach einem Dokument
+	 *   gefragt wird („Finde die Sterbefallanzeige für das Standesamt“ bleibt eine Dokumentfrage).
+	 */
 	private function isOrganizationResearchRequest(string $input): bool {
-		return preg_match('/\b(such|suche|finde|recherchier|recherchiere)\w*\b.*\b(adresse|anschrift|kontakt|standesamt|friedhof|krematorium|behörde)\w*\b/iu', $input) === 1
-			&& preg_match('/\b(adressbuch|kontakt\s*(?:anlegen|eintragen|speichern)|trage\w*\s+.*\s+ein)\b/iu', $input) === 1;
+		// Zusammengesetzte Namen („Sozialamt“, „Landgericht“, „Waldfriedhof“) ohne „gesamt“, „insgesamt“, „samt“.
+		$organization = '/(?:\b(?:' . AssistantResearchService::ORGANIZATION_WORDS . ')\w*|\bamt\b|\b(?!(?:ins)?gesamt\b|samt\b)\w+(?:amt|gericht|friedhof|kirche|kirchengemeinde)\b)/iu';
+		$hasOrganization = preg_match($organization, $input) === 1;
+		$hasAddressWord = preg_match('/\b(?:adresse|anschrift|kontaktdaten|kontakt|telefonnummer|öffnungszeiten)\w*\b/iu', $input) === 1;
+		$research = preg_match('/\brecherchier\w*\b/iu', $input) === 1;
+		$search = preg_match('/\b(?:such|suche|finde|ermittle|ermittel)\w*\b/iu', $input) === 1;
+		$contactWish = preg_match('/\b(?:adressbuch\w*|kontakt\s*(?:anlegen|eintragen|speichern|erstellen)|(?:neuen|einen|als)\s+kontakt|trage\w*\s+.*\s+ein|lege\w*\s+.*kontakt\w*\s+an|speicher\w*\s+.*kontakt)\b/iu', $input) === 1;
+		if ($research && ($hasOrganization || $hasAddressWord)) {
+			return true;
+		}
+		if ($search && ($hasOrganization || $hasAddressWord) && $contactWish) {
+			return true;
+		}
+		// Fachbegriffe der App (Dokumente, Termine, Ressourcen …) haben Vorrang vor der Recherche.
+		$documentWord = preg_match('/\b(?:dokument|vorlage|brief|pdf|formular|anzeige|sterbefallanzeige|abmeldung|urkunde|rechnung|beleg|datei|ausgabe|drucke?|termin|aufgabe|wiedervorlage|ressource|raum|räume|fahrzeug|leistung|artikel|auftrag|kva|notiz|fall|fälle)\w*\b/iu', $input) === 1;
+		return $search && $hasOrganization && !$documentWord && $this->research->enabled();
+	}
+
+	/**
+	 * 0.92.12: Für die Recherche genügt ein Ort mit „in/aus/bei …“ oder ein weiteres Wort neben der Art der Stelle
+	 * („Standesamt Bremen-Mitte“, „Friedhof Riensberg“). Nur die Art allein („das Krematorium“) löst die Rückfrage aus.
+	 */
+	public static function hasResearchLocation(string $query): bool {
+		if (preg_match('/\b(in|aus|bei)\s+[\p{L}][\p{L}\s.-]{1,80}$/iu', $query) === 1) {
+			return true;
+		}
+		$words = preg_split('/\s+/u', trim($query)) ?: [];
+		$specific = array_filter($words, static fn (string $word): bool => mb_strlen(trim($word, '.,;')) >= 3
+			&& preg_match('/^(?:' . AssistantResearchService::ORGANIZATION_WORDS . ')\w*$|^\w*(?:amt|gericht)$|^(?:und|oder|für|fuer|mir|uns|eine|einen|einer|nächste\w*|naechste\w*|zuständige\w*|zustaendige\w*)$/iu', trim($word, '.,;')) !== 1);
+		return $specific !== [];
 	}
 
 	private function organizationQuery(string $input): string {
-		$query = preg_replace('/\b(?:und\s+)?(?:trage|trag|speichere|speicher|lege)\w*\b.*$/iu', '', $input) ?? $input;
-		$query = preg_replace('/\b(?:suche|such|finde|find|recherchiere|recherchier)\w*\b(?:\s+mir)?/iu', '', $query) ?? $query;
-		$query = preg_replace('/\b(?:die|den|der|des|das|vom|von)\s+(?:adresse|anschrift|kontaktdaten)\b/iu', '', $query) ?? $query;
+		$query = preg_replace('/\b(?:und\s+)?(?:trage|trag|speichere|speicher|lege|erstelle|übernimm|uebernimm)\w*\b.*$/iu', '', $input) ?? $input;
+		$query = preg_replace('/\b(?:und\s+)?(?:als|ins|in\s+das|im|für\s+das|fuer\s+das)\s+(?:neuen\s+)?(?:kontakt|adressbuch)\w*\b.*$/iu', '', $query) ?? $query;
+		$query = preg_replace('/\b(?:suche|such|finde|find|recherchiere|recherchier|ermittle|ermittel)\w*\b(?:\s+(?:mir|uns|bitte))*/iu', '', $query) ?? $query;
+		$query = preg_replace('/\b(?:die|den|der|des|das|vom|von)\s+(?:adresse|anschrift|kontaktdaten|telefonnummer|öffnungszeiten)\b/iu', '', $query) ?? $query;
+		$query = preg_replace('/\b(?:adresse|anschrift|kontaktdaten|telefonnummer|öffnungszeiten)\b/iu', '', $query) ?? $query;
 		$query = preg_replace('/\bstandesamtes\b/iu', 'Standesamt', $query) ?? $query;
-		$query = preg_replace('/\b(?:des|der|die|das|vom|von)\b/iu', '', $query) ?? $query;
-		$query = preg_replace('/\b(?:heraus|raus|bitte)\b/iu', '', $query) ?? $query;
-		return trim(preg_replace('/\s+/u', ' ', $query) ?? $query, " \t\n\r\0\x0B,.;");
+		$query = preg_replace('/\bkrematoriums\b/iu', 'Krematorium', $query) ?? $query;
+		$query = preg_replace('/\bfriedhofs\b/iu', 'Friedhof', $query) ?? $query;
+		$query = preg_replace('/\b(?:heraus|raus|bitte|mal|doch)\b/iu', '', $query) ?? $query;
+		// Artikel nur am Anfang entfernen – in Namen bleiben sie erhalten („Klinikum Links der Weser“).
+		$query = preg_replace('/^\s*(?:(?:des|der|die|das|dem|den|vom|von|zum|zur|ein|eine|einen|einem|nach)\s+)+/iu', '', $query) ?? $query;
+		return trim(preg_replace('/\s+/u', ' ', $query) ?? $query, " \t\n\r\0\x0B,.;:?!");
 	}
 
 	private function isDocumentOutputRequest(string $input): bool {

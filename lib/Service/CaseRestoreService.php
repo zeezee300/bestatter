@@ -597,6 +597,10 @@ class CaseRestoreService {
 		}
 		$payload = json_decode((string)($row['payload'] ?? ''), true);
 		$nextcloud = is_array($payload) && is_array($payload['nextcloud'] ?? null) ? $payload['nextcloud'] : [];
+		// 0.92.14: Bereits aus den Kalendern genommene Einträge (Fall seit Monaten abgeschlossen) nicht neu anlegen.
+		if (is_array($payload) && RecordCleanupService::isArchived($payload)) {
+			return false;
+		}
 		return (string)($nextcloud['uid'] ?? '') !== '' && (string)($nextcloud['remoteDeletedAt'] ?? '') === '';
 	}
 

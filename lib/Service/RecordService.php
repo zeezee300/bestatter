@@ -18,7 +18,18 @@ class RecordService {
 	) {
 	}
 
-	public function list(string $type, int $caseId = 0, ?string $ownerUid = null): array {
+	/** Abgeschlossene Einträge, die {@see list()} mit $since weglässt, wenn sie vor diesem Tag liegen (0.92.10). */
+	public const CLOSED_STATUSES = [
+		'task' => ['ERLEDIGT'],
+		'schedule' => ['BESTAETIGT', 'ABGESAGT', 'ERLEDIGT', 'DOKUMENTIERT'],
+	];
+
+	/**
+	 * @param string $since 0.92.10: JJJJ-MM-TT – nur für Aufgaben/Termine ohne Fallbezug: abgeschlossene Einträge
+	 *                      vor diesem Tag weglassen. Offene Einträge kommen immer mit. Die Listen wuchsen sonst mit
+	 *                      jedem Fall (rund 1 KB je Aufgabe) und wurden beim Start und jede Minute neu geladen.
+	 */
+	public function list(string $type, int $caseId = 0, ?string $ownerUid = null, string $since = ''): array {
 		$ownerUid = $this->ownerUid($ownerUid);
 		$query = $this->db->getQueryBuilder();
 		$query->select('r.*')
@@ -30,6 +41,13 @@ class RecordService {
 			->andWhere($this->accessCondition($query, $ownerUid, 'r', true));
 		if ($caseId > 0) {
 			$query->andWhere($query->expr()->eq('r.case_id', $query->createNamedParameter($caseId)));
+		} elseif (isset(self::CLOSED_STATUSES[$type]) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $since) === 1) {
+			$query->andWhere($query->expr()->orX(
+				$query->expr()->notIn('r.status', $query->createNamedParameter(self::CLOSED_STATUSES[$type], IQueryBuilder::PARAM_STR_ARRAY)),
+				$query->expr()->isNull('r.record_date'),
+				$query->expr()->eq('r.record_date', $query->createNamedParameter('')),
+				$query->expr()->gte('r.record_date', $query->createNamedParameter($since)),
+			));
 		}
 		$query->orderBy('r.record_date', 'ASC');
 		return array_map([$this, 'map'], $query->executeQuery()->fetchAllAssociative());
@@ -331,7 +349,8 @@ class RecordService {
 			return null;
 		}
 		$data = $record['data'];
-		if (($data['nextcloud']['remoteDeletedAt'] ?? '') !== '') {
+		// 0.92.14: Die App hat den Eintrag selbst aus den Kalendern genommen (Fall abgeschlossen) – das ist keine Löschung in Nextcloud.
+		if (($data['nextcloud']['remoteDeletedAt'] ?? '') !== '' || is_array($data['calendarArchive'] ?? null)) {
 			return $record;
 		}
 		$data['nextcloud']['stored'] = false;
@@ -504,7 +523,8 @@ class RecordService {
 		return is_array($payload) ? $payload : [];
 	}
 
-	private function syncColumns(array $payload): array {
+	/** 0.92.14: öffentlich, auch für RecordCleanupService (Kalender aufräumen). */
+	public static function syncColumns(array $payload): array {
 		$nextcloud = is_array($payload['nextcloud'] ?? null) ? $payload['nextcloud'] : [];
 		return [
 			'assigneeUid' => ($payload['assigneeUid'] ?? '') !== '' ? (string)$payload['assigneeUid'] : null,

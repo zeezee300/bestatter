@@ -76,7 +76,7 @@ class PaperlessAcceptanceCheck extends Command {
 		if ($duplicates !== []) {
 			$errors[] = 'DUPLICATE_EXTERNAL_DOCUMENT_IDS';
 		}
-		if (($download['status'] ?? '') === 'ERROR') {
+		if ($download['status'] === 'ERROR') {
 			$errors[] = 'DOCUMENT_DOWNLOAD';
 		}
 		// 0.81.0: Einrichtung des Belegeingangs (Feld „Fallnummer“, Dokumenttypen der Dokumentarten, Webhook, letzte Meldung)

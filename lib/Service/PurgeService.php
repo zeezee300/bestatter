@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
+use OCA\Bestatter\BackgroundJob\CalendarArchiveJob;
 use OCA\Bestatter\BackgroundJob\GroupwareRetryJob;
 use OCA\Bestatter\BackgroundJob\MaintenanceJob;
 use OCA\Bestatter\BackgroundJob\PaperlessSyncJob;
@@ -12,11 +13,8 @@ use OCA\Bestatter\BackgroundJob\ProcessScheduleJob;
 use OCA\Bestatter\BackgroundJob\ScheduledBackupJob;
 use OCP\App\IAppManager;
 use OCP\BackgroundJob\IJobList;
-use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IDBConnection;
-use OCP\IGroupManager;
 use OCP\Notification\IManager as INotificationManager;
 
 /**
@@ -40,8 +38,6 @@ class PurgeService {
 
 	public function __construct(
 		private IDBConnection $db,
-		private IRootFolder $rootFolder,
-		private IGroupManager $groups,
 		private IConfig $config,
 		private InstallationConfigService $installation,
 		private BackupService $backup,
@@ -55,7 +51,7 @@ class PurgeService {
 	}
 
 	/** Hintergrundjobs laut appinfo/info.xml. */
-	private const JOBS = [MaintenanceJob::class, PaperlessSyncJob::class, ProcessScheduleJob::class, GroupwareRetryJob::class, ScheduledBackupJob::class];
+	private const JOBS = [MaintenanceJob::class, PaperlessSyncJob::class, ProcessScheduleJob::class, GroupwareRetryJob::class, ScheduledBackupJob::class, CalendarArchiveJob::class];
 
 	public function preview(): array {
 		$holds = $this->legalHolds();
@@ -229,29 +225,5 @@ class PurgeService {
 				}
 			}
 		}return $result;
-	}
-	private function bestatterUids():array {
-		$uids = [];
-		foreach (array_unique([$this->installation->memberGroup(),...$this->installation->adminGroups()]) as $name) {
-			$group = $this->groups->get($name);
-			if ($group !== null) {
-				foreach ($group->getUsers() as $user) {
-					$uids[$user->getUID()] = $user->getUID();
-				}
-			}
-		}$uids = array_values($uids);
-		sort($uids, SORT_NATURAL | SORT_FLAG_CASE);
-		return $uids;
-	}
-	private function existingPath(Folder $base, string $path):?Folder {
-		$folder = $base;
-		foreach (explode('/', trim($path, '/')) as $name) {
-			if ($name === '' || !$folder->nodeExists($name)) {
-				return null;
-			}$node = $folder->get($name);
-			if (!$node instanceof Folder) {
-				return null;
-			}$folder = $node;
-		}return $folder;
 	}
 }

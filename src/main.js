@@ -6,7 +6,7 @@ import { prepareDocumentMail, printNextcloudPdf } from './modules/document-actio
 import { createHelpModule } from './modules/help.js'
 import { createProcessModule } from './modules/process.js'
 import { createLabelsModule } from './modules/labels.js'; import { createPrecareModule } from './modules/precare.js'; import { createCaseNotesModule } from './modules/case-notes.js'
-import { createDocumentKindsModule } from './modules/document-kinds.js'
+import { createDocumentKindsModule } from './modules/document-kinds.js'; import { loadStartupData, recordSinceDate, groupwareSyncChanged } from './modules/startup.js'; import { installTableFieldLabels } from './modules/a11y.js'
 import { createNavigation } from './modules/navigation.js'
 import { createCaseGuidance } from './modules/case-guidance.js'; import { createCaseDeletion } from './modules/case-deletion.js'; import { createDocumentTemplatesModule } from './modules/document-templates.js'; import { createOrderSignature } from './modules/order-signature.js'
 import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; import { coalesce, runExclusive } from './modules/save-lock.js'; import { caseKindForView, viewForCaseKind, CASE_LIST_VIEWS, CASE_KIND_LABELS, caseKindOf, caseEyebrow, caseDisplayName, masterNamesMissing, masterNameNotice } from './modules/case-kinds.js'
@@ -90,7 +90,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		caseCreationToken: null,
 		createInFlight: false,
 		showCompletedTasks: false,
-		showCompletedSchedules: false, showTechnicalHistory: false, showTechnicalFiles: false,
+		showCompletedSchedules: false, recordHistory: { task: false, schedule: false }, showTechnicalHistory: false, showTechnicalFiles: false,
 		taskFilters: { caseId: 'ALL', branch: 'ALL', assignee: 'ALL', status: 'ALL', role: 'ALL' },
 		taskSort: 'DUE_ASC',
 		scheduleFilters: { caseId: 'ALL', branch: 'ALL', status: 'ALL', kind: 'ALL' },
@@ -342,8 +342,9 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 			if (refreshedContent && renderedLocationKey === nextLocationKey) refreshedContent.scrollTo(scrollPosition)
 		})
 	}
-	async function loadRecordType(type, caseId = 0) {
-		state.records[type] = await api(`${recordUrl(type)}${caseId ? `?caseId=${caseId}` : ''}`)
+	const recordsLoadedAt = {}; async function loadRecordType(type, caseId = 0) { // 0.92.10: recordsLoadedAt – die Hintergrund-Synchronisation lädt eine gerade geladene Liste ohne Änderungen nicht erneut
+		const since = !caseId && ['task', 'schedule'].includes(type) && !state.recordHistory[type] ? recordSinceDate() : '' // 0.92.10: ältere abgeschlossene Einträge erst auf Knopfdruck
+		state.records[type] = await api(`${recordUrl(type)}${caseId ? `?caseId=${caseId}` : since ? `?since=${since}` : ''}`); recordsLoadedAt[`${type}:${Number(caseId) || 0}`] = Date.now()
 	}
 	async function loadSideOrders(caseId = 0) {
 		state.sideOrders = caseId ? await api(sideOrdersUrl(caseId), { feedback: false }) : []
@@ -364,11 +365,11 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		if (backgroundSyncInFlight || state.view === 'customizing' || state.view === 'master-data' || root.querySelector('.bp-modal, [data-order-signature], form:focus-within, .is-dirty')) return // 0.89.1: nie während der Unterschrift am Tablet
 		backgroundSyncInFlight = true
 		try {
-			await Promise.allSettled([
+			const results = await Promise.allSettled([
 				api(`${apiBase}/groupware/sync?type=task`, { method: 'POST', feedback: false }),
 				api(`${apiBase}/groupware/sync?type=schedule`, { method: 'POST', feedback: false }),
 			])
-			const activeCaseId = state.view === 'case-detail' ? Number(state.currentCase?.id || 0) : 0
+			const activeCaseId = state.view === 'case-detail' ? Number(state.currentCase?.id || 0) : 0; if (!groupwareSyncChanged(results) && ['task', 'schedule'].every((type) => Date.now() - (recordsLoadedAt[`${type}:${activeCaseId}`] || 0) < 45000)) return // 0.92.10: nichts Neues und Listen gerade erst geladen (z. B. direkt nach dem Start)
 			await Promise.all([loadRecordType('task', activeCaseId), loadRecordType('schedule', activeCaseId)])
 			state.personalDay = await api(`${apiBase}/dashboard/personal-day`, { feedback: false })
 			// Eine während der Synchronisation begonnene Eingabe darf nicht durch
@@ -461,7 +462,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 			render()
 		}))
 		bindCaseSearch()
-		document.getElementById('new-case')?.addEventListener('click', () => showNewCase())
+		document.getElementById('new-case')?.addEventListener('click', () => context.openCaseCreate('STERBEFALL').catch((error) => notifyError(error.message))) // 0.92.13: Anlage-Dialog (Dokument, Vorlage); „Leere Erfassungsmaske“ = showNewCase()
 		document.getElementById('delete-case')?.addEventListener('click', () => caseDeletion.deleteCurrentCase()) // 0.89.7: Aufräumen und Neuaufbau in modules/case-deletion.js
 		document.getElementById('export-case')?.addEventListener('click', async () => {
 			try { await download(`${apiBase}/cases/${state.currentCase.id}/export.zip`, `Bestatter-Fallexport-${state.currentCase.caseNumber || state.currentCase.id}.zip`) }
@@ -469,7 +470,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		})
 		document.getElementById('toggle-retention-hold')?.addEventListener('click', showRetentionHoldDialog)
 		document.getElementById('show-completed-tasks')?.addEventListener('change', (event) => { state.showCompletedTasks = event.target.checked; render() })
-		document.getElementById('show-completed-schedules')?.addEventListener('change', (event) => { state.showCompletedSchedules = event.target.checked; render() })
+		document.getElementById('show-completed-schedules')?.addEventListener('change', (event) => { state.showCompletedSchedules = event.target.checked; render() }); root.querySelectorAll('[data-load-record-history]').forEach((button) => button.addEventListener('click', async () => { const type = button.dataset.loadRecordHistory; state.recordHistory[type] = true; if (type === 'task') state.showCompletedTasks = true; else state.showCompletedSchedules = true; await loadRecordType(type); render() })) // 0.92.10
 		document.getElementById('show-technical-history')?.addEventListener('change', (event) => { state.showTechnicalHistory = event.target.checked; render() })
 		document.getElementById('show-technical-files')?.addEventListener('change', (event) => { state.showTechnicalFiles = event.target.checked; render() })
 		root.querySelectorAll('[data-task-filter]').forEach((select) => select.addEventListener('change', () => { state.taskFilters[select.dataset.taskFilter] = select.value; render() }))
@@ -768,7 +769,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		root.querySelectorAll('.create-invoice').forEach((invoiceButton) => invoiceButton.addEventListener('click', async () => {
 			showInvoiceDraftForm(invoiceButton.dataset.invoiceType || 'PARTIAL')
 		})); root.querySelectorAll('.transition-invoice').forEach((button) => button.addEventListener('click', async () => {
-			let reason=''; if(button.dataset.status==='STORNIERT'){reason=await promptAction('Der Entwurf wurde noch nicht ausgestellt. Bitte begründen Sie, warum er verworfen wird; die Nummer bleibt als verworfen dokumentiert.', '', { title: 'Entwurf verwerfen', label: 'Begründung', multiline: true })||'';if(!reason)return} if(button.dataset.status==='VERSENDET'&&!await confirmAction('Nur einen bereits außerhalb der Anwendung erfolgten Versand dokumentieren? Die App versendet keine E-Mail.', { title: 'Versand dokumentieren', confirmLabel: 'Versand dokumentieren' }))return; if(button.dataset.status==='FREIGEGEBEN'&&!await confirmAction(`${button.dataset.documentKind||'Rechnung'} ${button.dataset.invoiceNumber||''} jetzt endgültig freigeben? Danach ist der Beleg ausgestellt und unveränderlich.${(button.dataset.documentKind||'Rechnung')==='Rechnung'?' Ändern lässt er sich nur noch über Stornorechnung oder Gutschrift.':''}`, { title: `${button.dataset.documentKind||'Rechnung'} freigeben`, confirmLabel: 'Endgültig freigeben' }))return // 0.92.9: Rückfrage vor der unumkehrbaren Freigabe
+			let reason=''; if(button.dataset.status==='STORNIERT'){reason=await promptAction('Der Entwurf wurde noch nicht ausgestellt. Bitte begründen Sie, warum er verworfen wird; die Nummer bleibt als verworfen dokumentiert.', '', { title: 'Entwurf verwerfen', label: 'Begründung', multiline: true })||'';if(!reason)return} if(button.dataset.status==='VERSENDET'&&!await confirmAction('Versand dokumentieren, der außerhalb der App erfolgt ist (z. B. per Post oder aus dem eigenen Mailprogramm)? Beim Versand aus dem Geschäfts-Postfach (Reiter „Dokumente“) setzt die App den Status selbst.', { title: 'Versand dokumentieren', confirmLabel: 'Versand dokumentieren' }))return; if(button.dataset.status==='FREIGEGEBEN'&&!await confirmAction(`${button.dataset.documentKind||'Rechnung'} ${button.dataset.invoiceNumber||''} jetzt endgültig freigeben? Danach ist der Beleg ausgestellt und unveränderlich.${(button.dataset.documentKind||'Rechnung')==='Rechnung'?' Ändern lässt er sich nur noch über Stornorechnung oder Gutschrift.':''}`, { title: `${button.dataset.documentKind||'Rechnung'} freigeben`, confirmLabel: 'Endgültig freigeben' }))return // 0.92.9: Rückfrage vor der unumkehrbaren Freigabe
 			try { await api(`${apiBase}/commercial/invoices/${button.dataset.invoiceId}/transition`, { method: 'POST', body: new URLSearchParams({ status: button.dataset.status, reason }) }); await loadCommercial(); render() } catch (error) { notifyError(error.message) }
 		}))
 		root.querySelectorAll('.create-cancellation').forEach((button) => button.addEventListener('click', async () => {
@@ -882,11 +883,10 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 			return false
 		}
 	}
-	Promise.all([api(urls.dashboard), api(`${apiBase}/dashboard/personal-day`), api(urls.team), api(`${apiBase}/cases/search?status=ALL&branch=ALL&responsible=ALL&limit=25&offset=0&kind=${state.caseSearch.kind}`), api(urls.customizing), api(recordUrl('task')), api(recordUrl('schedule')), api(recordUrl('contact')), api(articleUrl()), api(branchUrl()), api(documentTemplateUrl()), api(documentTemplateOptionsUrl()), api(deregistrationTemplateUrl()), api(invoiceSettingsUrl()), api(schedulePresetsUrl()), api(schedulingUrl()), api(`${apiBase}/assistant/configuration`), Promise.resolve(null), api(`${apiBase}/customizing/burial-rules`), api(`${apiBase}/customizing/surcharges`), api(`${apiBase}/assistant/help/availability`, {feedback:false}).catch(() => ({available:false})), api(`${apiBase}/labels`, { feedback: false }).catch(() => null)])
-		.then(async ([dashboard, personalDay, team, caseResult, customizingData, tasks, schedules, contacts, articleData, branches, documentTemplates, documentTemplateOptions, deregistrationTemplates, invoiceSettings, schedulePresets, scheduling, assistantConfiguration, onboarding, burialRules, surcharges, helpAvailability, labelCatalog]) => {
-			state.labels = labelCatalog
-			await loadDocumentKinds().catch(() => {})
-			state.dashboard = dashboard; state.personalDay = personalDay; state.team = team; state.cases = caseResult.items || []; state.caseSearch = { ...state.caseSearch, ...caseResult }; state.customizing = customizingData.lists || []; state.burialVariantRules = burialRules || []; state.surchargeRules = surcharges || []; Object.assign(state.help, { available: Boolean(helpAvailability?.available), chat: Boolean(helpAvailability?.chat) }); state.records.task = tasks; state.records.schedule = schedules; state.records.contact = contacts; applyCatalog(articleData); state.branches = branches; state.documentTemplates = documentTemplates; state.documentTemplateOptions = documentTemplateOptions; state.deregistrationTemplates = deregistrationTemplates; state.invoiceSettings = invoiceSettings; state.schedulePresets = schedulePresets; state.scheduling = scheduling; state.assistantConfiguration = assistantConfiguration; state.onboarding = onboarding ?? (team?.isBestatterAdmin ? await api(`${apiBase}/operations/onboarding`, { feedback: false }).catch(() => ({ ready: true, completed: false })) : { ready: true, completed: false }) // 0.92.8: Ersteinrichtung nur für Bestatter-Administratoren abfragen (kein 403 und keine Warnung im Nextcloud-Protokoll bei jedem Seitenaufruf)
+	Promise.all([api(urls.dashboard), api(`${apiBase}/dashboard/personal-day`), api(`${apiBase}/cases/search?status=ALL&branch=ALL&responsible=ALL&limit=25&offset=0&kind=${state.caseSearch.kind}`), loadRecordType('task'), loadRecordType('schedule'), api(recordUrl('contact')), loadStartupData({ api, apiBase, urls })]) // 0.92.10: Kataloge gebündelt in /api/startup
+		.then(async ([dashboard, personalDay, caseResult, , , contacts, start]) => {
+			const { team, helpAvailability } = start; state.labels = start.labels; state.documentKinds = start.documentKinds
+			state.dashboard = dashboard; state.personalDay = personalDay; state.team = team; state.cases = caseResult.items || []; state.caseSearch = { ...state.caseSearch, ...caseResult }; state.customizing = start.customizing.lists || []; state.burialVariantRules = start.burialRules || []; state.surchargeRules = start.surcharges || []; Object.assign(state.help, { available: Boolean(helpAvailability?.available), chat: Boolean(helpAvailability?.chat) }); state.records.contact = contacts; applyCatalog(start.articles); state.branches = start.branches; state.documentTemplates = start.documentTemplates; state.documentTemplateOptions = start.documentTemplateOptions; state.deregistrationTemplates = start.deregistrationTemplates; state.invoiceSettings = start.invoiceSettings; state.schedulePresets = start.schedulePresets; state.scheduling = start.scheduling; state.assistantConfiguration = start.assistantConfiguration; state.onboarding = team?.isBestatterAdmin ? await api(`${apiBase}/operations/onboarding`, { feedback: false }).catch(() => ({ ready: true, completed: false })) : { ready: true, completed: false } // 0.92.8: Ersteinrichtung nur für Bestatter-Administratoren abfragen (kein 403 und keine Warnung im Nextcloud-Protokoll bei jedem Seitenaufruf)
 			initializeAssistantCapture(); await caseGuidance.loadRoleStatus()
 			if (!await openDeepLinkedTask()) { await restoreWorkspace({ state, urls, apiBase, api, loadMasterDataTab, loadRecordType, loadCaseFiles, loadAllCaseFiles, loadCommercial, loadSystemCheck, loadOperationsCockpit, loadReportingSummary, loadPaperlessInbox, loadPaperlessConfiguration, schedulingUrl, deregistrationUrl, notifyWarning }); if (state.view === 'case-detail' && state.currentCase) await Promise.all([loadProcess(state.currentCase.id), context.loadCaseKindData(state.currentCase.id)]); if (state.view === 'customizing' && state.customizingTab === 'processes') await loadProcessAdmin().catch(() => {}); render() }
 			refreshGroupwareSilently().catch(() => {})
@@ -894,5 +894,5 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		.catch((error) => { root.innerHTML = `<p class="bp-error">${esc(error.message)}</p>` })
 	window.addEventListener('focus', () => { refreshGroupwareSilently().catch(() => {}) })
 	window.setInterval(() => { refreshGroupwareSilently().catch(() => {}) }, 60000)
-	navigationModule.installMediaListeners()
+	navigationModule.installMediaListeners(); installTableFieldLabels(root) // 0.92.10: Feldnamen in Tabellen für Screenreader
 }())

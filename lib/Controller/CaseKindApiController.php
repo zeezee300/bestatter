@@ -7,6 +7,7 @@ namespace OCA\Bestatter\Controller;
 use OCA\Bestatter\Service\CaseKinds;
 use OCA\Bestatter\Service\CaseKindTransitionService;
 use OCA\Bestatter\Service\CaseService;
+use OCA\Bestatter\Service\CreationTemplateService;
 use OCA\Bestatter\Service\OrderTypeService;
 use OCA\Bestatter\Service\PrecareService;
 use OCA\Bestatter\Service\ProcessService;
@@ -18,6 +19,7 @@ use OCP\IRequest;
  * 0.89.7 (OP-074/OP-075, Schritte B–D): Auftragsarten, Vorsorge (Vertragsstand, Finanzierungen, Wiedervorlage, Ende),
  * Einlösen einer Vorsorge in einen Sterbefall und Weiterführen eines Auftrags als Sterbefall. Einstellungen speichert nur
  * die Bestatter-Administration (Prüfung in den Diensten); alles Übrige wie die Fallakte für alle Bestatter-Mitglieder.
+ * 0.92.13: Anlagevorlagen (Customizing) und ihre Übernahme in einen gerade angelegten Sterbefall bzw. Auftrag.
  */
 class CaseKindApiController extends ApiController {
 	public function __construct(
@@ -28,6 +30,7 @@ class CaseKindApiController extends ApiController {
 		private PrecareService $precare,
 		private CaseKindTransitionService $workflow,
 		private ProcessService $process,
+		private CreationTemplateService $creationTemplates,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -42,6 +45,30 @@ class CaseKindApiController extends ApiController {
 	#[NoAdminRequired]
 	public function saveOrderTypes(string $settings = '{}'): DataResponse {
 		return new DataResponse($this->orderTypes->save(self::json($settings)));
+	}
+
+	#[NoAdminRequired]
+	public function creationTemplates(): DataResponse {
+		return new DataResponse($this->creationTemplates->settings());
+	}
+
+	/** Auswahl im Anlage-Dialog: aktive Vorlagen mit aufgelösten Bezeichnungen. */
+	#[NoAdminRequired]
+	public function creationTemplateSelection(): DataResponse {
+		return new DataResponse($this->creationTemplates->selection());
+	}
+
+	#[NoAdminRequired]
+	public function saveCreationTemplates(string $settings = '{}'): DataResponse {
+		return new DataResponse($this->creationTemplates->save(self::json($settings)));
+	}
+
+	/** 0.92.13: Leistungen einer Anlagevorlage in den gerade angelegten Fall übernehmen (nur ohne vorhandene Positionen). */
+	#[NoAdminRequired]
+	public function applyCreationTemplate(int $caseId, string $template = ''): DataResponse {
+		$result = $this->creationTemplates->applyToCase($caseId, $template);
+		$this->process->reconcileQuietly($caseId);
+		return new DataResponse($result);
 	}
 
 	#[NoAdminRequired]

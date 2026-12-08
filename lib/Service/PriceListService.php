@@ -181,7 +181,7 @@ class PriceListService {
 			$implicitEnd = $previousTo !== null && $this->followsDirectly($rows, $previous);
 			if ($previousTo === null || ($implicitEnd && $previousTo >= $validFrom)) {
 				$this->updateItem((int)$previous['id'], ['valid_to' => $this->previousDay($validFrom)], $now);
-			} elseif ($previousTo !== null && $previousTo >= $validFrom) {
+			} elseif ($previousTo >= $validFrom) {
 				throw new \InvalidArgumentException('Der bisherige Preis gilt ausdrücklich bis ' . $format($previousTo) . ' und überschneidet sich mit dem neuen Preis ab ' . $format($validFrom) . '. Bitte beim bisherigen Preis „Gültig bis“ anpassen oder leeren.');
 			}
 		}

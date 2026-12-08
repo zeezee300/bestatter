@@ -27,12 +27,13 @@ class SetupPackageService {
 	/** 0.89.7: Auftragsarten (Aufträge ohne Sterbefall) vor den Abläufen, die für Aufträge gelten. */
 	/** 0.89.8: Niederlassungen zuerst – Preislisten und Logos verweisen auf sie. */
 	/** 0.92.0: Wertelisten (mit den Ressourcentypen) und Terminplanung (Terminarten, Ressourcen, Zuordnung) direkt danach. */
-	public const TYPES = ['branches', 'value-lists', 'scheduling', 'article-groups', 'articles', 'price-list', 'document-template', 'order-form', 'labels', 'document-kinds', 'order-types', 'process-template', 'order-choices', 'typical-costs', 'variant-rules', 'surcharge-rules', 'logo'];
+	/** 0.92.13: Anlagevorlagen nach Katalog, Wertelisten und Auftragsarten – sie verweisen auf alle drei. */
+	public const TYPES = ['branches', 'value-lists', 'scheduling', 'article-groups', 'articles', 'price-list', 'document-template', 'order-form', 'labels', 'document-kinds', 'order-types', 'process-template', 'order-choices', 'typical-costs', 'variant-rules', 'surcharge-rules', 'creation-templates', 'logo'];
 	public const TYPE_LABELS = [
 		'article-groups' => 'Warengruppen', 'articles' => 'Leistungskatalog (Artikel)', 'price-list' => 'Preisliste', 'document-template' => 'Dokumentvorlage',
 		'order-form' => 'Auftragsformular', 'labels' => 'Marker', 'document-kinds' => 'Dokumentarten', 'process-template' => 'Ablaufvorlage',
 		'order-choices' => 'Ankreuzfelder (Auftrag)', 'typical-costs' => 'Typische Fremdkosten', 'variant-rules' => 'Variantenregeln', 'surcharge-rules' => 'Zuschlagsstaffeln', 'logo' => 'Logo',
-		'order-types' => 'Auftragsarten', 'branches' => 'Niederlassungen', 'value-lists' => 'Wertelisten', 'scheduling' => 'Terminplanung (Terminarten und Ressourcen)',
+		'order-types' => 'Auftragsarten', 'creation-templates' => 'Anlagevorlagen', 'branches' => 'Niederlassungen', 'value-lists' => 'Wertelisten', 'scheduling' => 'Terminplanung (Terminarten und Ressourcen)',
 	];
 	public const BRANCH_FORMAT = 'bestatter-branches';
 	/** 0.89.8: übertragene Felder einer Niederlassung – bewusst ohne Bankverbindung und ohne zugeordnete Personen. */
@@ -41,7 +42,7 @@ class SetupPackageService {
 	/** Dateien der Einstellungen im Paket. */
 	private const SETTING_FILES = ['order-choices' => ['ORDER_CHOICES', 'einstellungen/Ankreuzfelder.json'], 'typical-costs' => ['TYPICAL_COSTS', 'einstellungen/Fremdkosten.json'],
 		'variant-rules' => ['VARIANT_RULES', 'einstellungen/Variantenregeln.json'], 'surcharge-rules' => ['SURCHARGE_RULES', 'einstellungen/Zuschlagsstaffeln.json'],
-		'order-types' => ['ORDER_TYPES', 'einstellungen/Auftragsarten.json']];
+		'order-types' => ['ORDER_TYPES', 'einstellungen/Auftragsarten.json'], 'creation-templates' => ['CREATION_TEMPLATES', 'einstellungen/Anlagevorlagen.json']];
 	public const ACTION_LABELS = ['CREATE' => 'Neu anlegen', 'UPDATE' => 'Aktualisieren', 'REPLACE' => 'Ersetzen', 'COPY' => 'Als Kopie anlegen', 'SKIP' => 'Überspringen'];
 	/** Diese Dokumentvorlagen verwendet die App fest unter ihrem Schlüssel; eine Kopie würde nicht benutzt. */
 	private const SYSTEM_DOCUMENT_KEYS = ['RECHNUNG', 'BESTATTUNGSAUFTRAG', 'KOSTENVORANSCHLAG', 'BESTATTUNGSVOLLMACHT', 'WIDERRUFSBELEHRUNG', 'KORREKTUR', 'AUFTRAG', 'VORSORGEVERTRAG'];
@@ -68,6 +69,7 @@ class SetupPackageService {
 		private ?OrderTypeService $orderTypes = null,
 		private ?CustomizingService $customizing = null,
 		private ?SchedulingService $scheduling = null,
+		private ?CreationTemplateService $creationTemplates = null,
 	) {
 	}
 
@@ -371,6 +373,7 @@ class SetupPackageService {
 				case 'variant-rules':
 				case 'surcharge-rules':
 				case 'order-types':
+				case 'creation-templates':
 					$this->previewSetting($item, $type, $content, $catalog);
 					break;
 				case 'logo':
@@ -517,6 +520,9 @@ class SetupPackageService {
 			case 'order-types':
 				$r = ($this->orderTypes ?? throw new \RuntimeException('Auftragsarten sind nicht verfügbar.'))->importExchange($content);
 				return $r['types'] . ' Auftragsarten eingerichtet';
+			case 'creation-templates':
+				$r = ($this->creationTemplates ?? throw new \RuntimeException('Anlagevorlagen sind nicht verfügbar.'))->importExchange($content);
+				return $r['templates'] . ' Anlagevorlagen eingerichtet';
 			case 'logo':
 				$this->logos->save($key, $content);
 				return 'Logo gespeichert';
@@ -531,6 +537,7 @@ class SetupPackageService {
 			'variant-rules' => $this->variantRules->exportExchange(),
 			'surcharge-rules' => $this->surcharges->exportExchange(),
 			'order-types' => ($this->orderTypes ?? throw new \RuntimeException('Auftragsarten sind nicht verfügbar.'))->exportExchange(),
+			'creation-templates' => ($this->creationTemplates ?? throw new \RuntimeException('Anlagevorlagen sind nicht verfügbar.'))->exportExchange(),
 			default => throw new \InvalidArgumentException('Unbekannte Einstellung.'),
 		};
 	}
@@ -620,6 +627,20 @@ class SetupPackageService {
 				}
 				$item['details'] = count($rules) . ' Staffeln, davon ' . $new . ' neu und ' . (count($rules) - $new) . ' vorhanden (werden aktualisiert)';
 				$item['exists'] = count($rules) > $new;
+				$item['status'] = $item['exists'] ? 'VORHANDEN' : 'NEU';
+				$item['actions'] = ['UPDATE', 'SKIP'];
+				break;
+			case 'creation-templates':
+				$templates = CreationTemplateService::parseExchange($content);
+				$current = array_column($this->creationTemplates?->all() ?? [], null, 'key');
+				$new = count(array_filter($templates, static fn (array $template): bool => !isset($current[$template['key']])));
+				foreach ($templates as $template) {
+					foreach ($this->creationTemplates?->unknownReferences($template, $hasArticle) ?? [] as $reference) {
+						$missing[] = $reference;
+					}
+				}
+				$item['details'] = count($templates) . ' Anlagevorlagen, davon ' . $new . ' neu; gleiche Schlüssel werden aktualisiert, eigene Vorlagen bleiben';
+				$item['exists'] = count($templates) > $new;
 				$item['status'] = $item['exists'] ? 'VORHANDEN' : 'NEU';
 				$item['actions'] = ['UPDATE', 'SKIP'];
 				break;

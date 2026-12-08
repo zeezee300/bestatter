@@ -60,7 +60,11 @@ Der Bogen liegt bis zur Zuordnung nur in Ihrem persönlichen Bereich. Nach der E
 
 ## Neuen Sterbefall anlegen
 
-Öffnen Sie in der Bestatter-Anwendung „Sterbefälle“ und wählen Sie „Neuen Sterbefall anlegen“. Geben Sie mindestens Vorname und Nachname der verstorbenen Person ein. Ergänzen Sie die verfügbaren Stammdaten und wählen Sie die Bestattungsvariante stufenweise. Die Fallanlage speichert einen noch bearbeitbaren Fall; bis dahin ist nur der Reiter „Stammdaten“ bedienbar, die übrigen Reiter wie „Übersicht“ werden erst danach frei. Auftrag und Positionen werden anschließend im Fall erfasst. Fehlende Angaben werden in der Vollständigkeitsübersicht angezeigt. Wenn die automatische Speicherung einen Fehler meldet, prüfen Sie die angezeigte Meldung und speichern Sie die korrigierten Angaben erneut.
+Öffnen Sie in der Bestatter-Anwendung „Sterbefälle“ und wählen Sie „Neuen Sterbefall anlegen“. Geben Sie im Dialog mindestens Vorname und Nachname der verstorbenen Person ein. Auf Wunsch laden Sie mit „Dokument auswählen“ einen Erfassungsbogen hoch und wählen unter „Vorlage“ die Bestattungsart, etwa *Feuerbestattung mit Urnentrauerfeier*. „Anlegen und weiter erfassen“ legt einen noch bearbeitbaren Fall an und öffnet ihn in den „Stammdaten“: Ergänzen Sie die verfügbaren Angaben. Die Leistungen der Vorlage stehen als Entwurf im Fall; Auftrag und weitere Positionen werden anschließend im Fall erfasst. „Leere Erfassungsmaske“ öffnet wie bisher eine leere Fallakte; der Fall wird gespeichert, sobald Vor- und Nachname eingetragen sind. Fehlende Angaben des Falls werden in der Vollständigkeitsübersicht angezeigt.
+
+## Fall aus Dokument anlegen (Erfassungsbogen hochladen)
+
+Einen Fall aus einem Dokument legen Sie im Anlage-Dialog für Sterbefall, Auftrag oder Vorsorge an: Unter „Fall aus Dokument anlegen“ wählen Sie „Dokument auswählen“ und laden den Erfassungsbogen oder ein anderes Dokument als PDF oder Foto hoch. Die Texterkennung (Paperless-ngx oder Nextcloud) liest das Dokument; der Dialog zeigt den Stand. Erkannte Angaben stehen als Liste mit Häkchen da, unsichere sind gekennzeichnet; Häkchen entfernen, wenn eine Angabe nicht stimmt. Leere Felder werden vorbelegt, Getipptes bleibt. Nach „Anlegen und weiter erfassen“ liegt das Dokument im Reiter „Dokumente“ des neuen Falls, und der Fall öffnet sich in den „Stammdaten“. Erscheint der Knopf nicht, ist keine Texterkennung eingerichtet (Administration → Paperless bzw. Nextcloud-Texterkennung).
 
 ## Welche Aufgaben entstehen beim Anlegen eines Falls?
 
@@ -124,7 +128,7 @@ Wählen Sie in der Karte „Ablauf“ „Fall abschließen …“. Die Abschluss
 
 ## Auftrag ohne Sterbefall anlegen (Verkauf, Überführung, Urnenbeisetzung)
 
-In der Navigation „Aufträge“ öffnen und „Neuen Auftrag anlegen“ wählen. Die „Auftragsart“ wählen (zum Beispiel Verkauf, Überführung, Urnenbeisetzung/Seebestattung oder Trauerfeier/Abschiednahme). Bei Überführung und Urnenbeisetzung Vor-, Nachname und Sterbedatum der verstorbenen Person und darunter den Auftraggeber eintragen, sonst nur den Kunden. Bei Firmen den Firmennamen unter „Nachname oder Firma“ eintragen und den Vornamen leer lassen. „Anlegen“ wählen: Die Akte erhält eine Nummer mit „A-“ (zum Beispiel A-2026-0003) und öffnet sich; Leistungen, Auftrag und Rechnung erfassen Sie wie im Sterbefall. Nebenaufträge gibt es nur zu einem Sterbefall.
+In der Navigation „Aufträge“ öffnen und „Neuen Auftrag anlegen“ wählen. Die „Auftragsart“ wählen (zum Beispiel Verkauf, Überführung, Urnenbeisetzung/Seebestattung oder Trauerfeier/Abschiednahme). Bei Überführung und Urnenbeisetzung Vor-, Nachname und Sterbedatum der verstorbenen Person und darunter den Auftraggeber eintragen, sonst nur den Kunden. Bei Firmen den Firmennamen unter „Nachname oder Firma“ eintragen und den Vornamen leer lassen. Auf Wunsch ein Dokument hochladen („Dokument auswählen“) und eine „Vorlage“ wählen, die Auftragsart und Leistungen vorbelegt. „Anlegen und weiter erfassen“ wählen: Die Akte erhält eine Nummer mit „A-“ (zum Beispiel A-2026-0003) und öffnet sich in den „Stammdaten“; Leistungen, Auftrag und Rechnung erfassen Sie wie im Sterbefall. Nebenaufträge gibt es nur zu einem Sterbefall.
 
 ## Rechnung an eine Firma mit USt-IdNr. (Firmenkunde)
 
@@ -136,7 +140,7 @@ Den Auftrag öffnen und in der Übersicht „Als Sterbefall weiterführen“ wä
 
 ## Vorsorge anlegen
 
-So legen Sie eine neue Vorsorge an: In der Navigation „Vorsorgen“ öffnen und „Neue Vorsorge anlegen“ wählen. Vorname, Nachname und Geburtsdatum der vorsorgenden Person eintragen, die Niederlassung wählen und „Anlegen“ wählen. Die Akte erhält eine Nummer mit „V-“ (zum Beispiel V-2026-0007) und öffnet sich. Das Geburtsdatum ist Pflicht, damit die Vorsorge später im Sterbefall sicher gefunden wird.
+So legen Sie eine neue Vorsorge an: In der Navigation „Vorsorgen“ öffnen und „Neue Vorsorge anlegen“ wählen. Vorname, Nachname und Geburtsdatum der vorsorgenden Person eintragen und die Niederlassung wählen. Auf Wunsch mit „Dokument auswählen“ einen ausgefüllten Bogen hochladen und unter „Vorlage“ den Bestattungswunsch wählen, etwa *Vorsorge Feuerbestattung mit Trauerfeier*; die Vorlage übernimmt ihre Leistungen als Entwurf. „Anlegen und weiter erfassen“ wählen: Die Akte erhält eine Nummer mit „V-“ (zum Beispiel V-2026-0007) und öffnet sich in den „Stammdaten“. Das Geburtsdatum ist Pflicht, damit die Vorsorge später im Sterbefall sicher gefunden wird.
 
 ## Vorsorgevertrag, Preisart und Wiedervorlage
 
@@ -196,6 +200,10 @@ Wurde der Auftrag auf dem Papierformular aufgenommen, öffnen Sie im Fall den Re
 
 Öffnen Sie einen Fall und den Bereich „Nebenaufträge“. Unter „Nebenauftrag anlegen“ erfassen Sie einen weiteren Auftraggeber. Vorhandene Nebenaufträge werden mit Nummer, Auftraggeber und Status angezeigt. Beim Auswählen öffnen sich Kopfdaten, Positionen und Finanzen des jeweiligen Nebenauftrags. Solange ein Nebenauftrag offen ist, kann der Fall nicht abgeschlossen werden.
 
+## Standesamt, Friedhof oder Krematorium im Internet recherchieren und als Kontakt anlegen
+
+Im „Assistent“ unten rechts die Schnellwahl „Stelle recherchieren“ wählen, im Eingabefeld Art und Ort ergänzen (zum Beispiel *Recherchiere Standesamt in Bremen-Mitte*) und mit Enter starten. Auch freie Sätze gehen: *Suche den Friedhof Riensberg in Bremen und lege einen Kontakt an*, *Finde das Krematorium in Bremen*, *Recherchiere Amtsgericht Bremen*. Den passenden Treffer prüfen und „Geprüft ins Adressbuch übernehmen“ wählen; die App legt ihn im Adressbuch „Bestatter - Organisationen“ mit passender Kategorie (*Standesämter*, *Friedhöfe*, *Krematorien* …) und einer Notiz zur Quelle an. Treffer mit dem Hinweis *Mögliche Dublette* sind schon im Adressbuch. Telefon und E-Mail danach im Adressbuch ergänzen. Fehlt „Stelle recherchieren“ oder meldet der Assistent *Internetrecherche ausgeschaltet*, muss die Administration sie unter „Assistenz“ einschalten; meldet er *Recherche nicht möglich*, erreicht der Server OpenStreetMap nicht – die Systemprüfung zeigt den Grund.
+
 ## Kontakt einem Fall zuordnen
 
 Im Reiter „Kontakte“ wählen Sie „Kontakt zuordnen“. Für Behörden, Friedhöfe und Dienstleister wählen Sie „Kontakt aus dem Adressbuch“, suchen den „Nextcloud-Kontakt“ aus und tragen die „Rolle im Fall“ ein (zum Beispiel Standesamt, Friedhof). Für Angehörige, die nicht ins Adressbuch sollen, wählen Sie „Person nur für diesen Fall erfassen“ und tragen Name, Erreichbarkeit und Rolle ein (zum Beispiel Tochter). „Bearbeiten“ ändert die Angaben, „Entfernen“ löst die Zuordnung. Standesamt, Betreuer und Friedhof wählen Sie in den Stammdaten; dort legt „Neu“ einen fehlenden Kontakt an. Damit ein Kontakt in den Auswahllisten erscheint, braucht er in Nextcloud Contacts die passende Kategorie, zum Beispiel „Standesämter“, „Friedhöfe“ oder „Lieferant“.
@@ -207,6 +215,8 @@ Die Auftraggeberin bzw. der Auftraggeber wird im Auftrag erfasst und erscheint i
 ## Aufgabe anlegen und erledigen
 
 Aufgaben stehen in der Hauptansicht „Aufgaben“ und im Reiter „Aufgaben“ der Fallakte. „Neu anlegen“ öffnet das Formular: „Bezeichnung“, „Fälligkeitsdatum“, „Fälligkeitszeit“ und „Zuständig“ sind Pflicht, dazu Beschreibung, Priorität und Status. „In Nextcloud speichern“ legt die Aufgabe an; sie erscheint zusätzlich in der Nextcloud-Aufgabenliste der anlegenden Person und als Kopie in der Liste der zuständigen Person, die sie dort auch abhaken kann (Kapitel 13). Das Kästchen vor einer Aufgabe hakt sie ab. Beim Bearbeiten legen „Folgeaufgabe anlegen“ und „Folgetermin / Frist anlegen“ Folgeaktionen an. Ablaufschritte im Fall erledigen Sie mit „Erledigt“ oder markieren sie mit „Entfällt“ als nicht zutreffend; „Wieder öffnen“ macht das rückgängig. „Schritt hinzufügen“ holt einen Schritt von Hand in den Fall.
+
+**Ältere Einträge:** Die Hauptansichten „Aufgaben“ und „Termine“ laden erledigte Aufgaben sowie bestätigte, abgesagte und erledigte Termine nur aus den letzten 90 Tagen; offene Einträge erscheinen immer, gleich wie alt. So öffnet die Anwendung auch nach Jahren mit vielen Fällen schnell. Unter der Liste steht dazu ein Hinweis; „Ältere Einträge laden“ holt alle älteren Einträge dazu und blendet erledigte Einträge ein. In der Fallakte zeigen die Reiter „Aufgaben“ und „Termine“ immer alle Einträge des Falls.
 
 ## Terminschritte im Reiter „Termine“
 
@@ -288,7 +298,7 @@ Im Reiter „Finanzen“ tragen Sie je Position die erbrachte Menge und die Abre
 
 Öffnen Sie im Fall den Reiter „Finanzen“. Unter „Leistungserfassung“ tragen Sie die erbrachten Mengen ein; abgerechnet werden nur erbrachte, als ABRECHENBAR klassifizierte Mengen. Mit „Teilrechnung auswählen“ wählen Sie einzelne Positionen oder Teilmengen, mit „Schlussrechnung vorbereiten“ alle noch abrechenbaren Mengen. Im Dialog legen Sie den Leistungszeitraum und in der Spalte „Jetzt abrechnen“ die Mengen fest und bestätigen mit „Teilrechnung anlegen“ beziehungsweise „Schlussrechnung anlegen“. Es entsteht ein Rechnungsentwurf mit eigener Nummer.
 
-Der Ablauf der Rechnung: „Zur Prüfung“ → „Verbindliches Prüfdokument erzeugen“ (erzeugt das PDF mit Zahlungs-QR und eingebetteter E-Rechnung sowie einen Abschlussnachweis) → „Freigeben“ → „Versand dokumentieren“ → „Teilzahlung“ oder „Bezahlt“. „Vorschau“ zeigt die Rechnung vorab ohne Ablage. Bis zur Freigabe kann das Prüfdokument erneut erzeugt werden; nach der Freigabe ist die Rechnung unveränderlich und wird nur noch mit Stornorechnung oder Gutschrift korrigiert. Voraussetzung sind vollständige Niederlassungsdaten einschließlich Bankverbindung sowie Steuernummer oder USt-IdNr. unter Einstellungen → Stammdaten → Niederlassungen.
+Der Ablauf der Rechnung: „Zur Prüfung“ → „Verbindliches Prüfdokument erzeugen“ (erzeugt das PDF mit Zahlungs-QR und eingebetteter E-Rechnung sowie einen Abschlussnachweis) → „Freigeben“ → Versand → „Teilzahlung“ oder „Bezahlt“. „Vorschau“ zeigt die Rechnung vorab ohne Ablage. Bis zur Freigabe kann das Prüfdokument erneut erzeugt werden; nach der Freigabe ist die Rechnung unveränderlich und wird nur noch mit Stornorechnung oder Gutschrift korrigiert. Voraussetzung sind vollständige Niederlassungsdaten einschließlich Bankverbindung sowie Steuernummer oder USt-IdNr. unter Einstellungen → Stammdaten → Niederlassungen.
 
 ## Rechnung stornieren oder gutschreiben (Stornorechnung, Gutschrift)
 
@@ -369,6 +379,10 @@ Der Fall-Verlauf blendet technische Einträge aus: Wechsel beim Abgleich mit Nex
 
 Ein Legal Hold (Löschsperre) schützt einen Fall vor Anonymisierung und Löschung durch die Aufbewahrungsrichtlinie. Nur Bestatter-Administratoren sehen im Kopf der Fallakte unter „Weitere Aktionen“ den Eintrag „Legal Hold setzen“. Pflicht sind ein „Grund des Legal Holds“ (mindestens 5 Zeichen) und eine „Verantwortliche Person“ aus der Bestatter-Gruppe; „Überprüfung am (optional)“ ist nur eine Erinnerung, die Sperre endet nicht automatisch. Der Fall zeigt danach „Aufbewahrung gesperrt“. „Legal Hold aufheben“ verlangt eine Begründung. Beides wird unveränderlich protokolliert.
 
+## Erledigte Termine und Aufgaben aus dem Kalender nehmen oder löschen
+
+Termine und Aufgaben abgeschlossener Fälle verschwinden 6 Monate nach dem Fallabschluss automatisch aus den Nextcloud-Kalendern und Aufgabenlisten (auch die Kopien bei Kolleginnen und Kollegen). In der Fallakte bleiben sie erhalten und tragen „aus dem Kalender genommen (Fall abgeschlossen)“. Einstellbar unter Einstellungen → Administration → Systemprüfung → „Datenschutz und Betriebsverfahren“, Abschnitt „Termine und Aufgaben“: „Kalender aufräumen“ ein- oder ausschalten und „Aus den Kalendern nehmen nach“ (Monate). Betroffen sind nur erledigte, vergangene Einträge; offene bleiben im Kalender. Gelöscht werden Termine und Aufgaben mit dem Fall (Aufbewahrungsrichtlinie), auf Wunsch vorher nach „Termine und Aufgaben abgeschlossener Fälle löschen nach“ (Jahre, 0 = mit dem Fall). Erledigte Einträge ohne Fallbezug löscht „Erledigte Einträge ohne Fallbezug löschen nach“ (Standard 1 Jahr). Gelöscht wird nur per Befehl occ bestatter:retention bei eingeschalteter Aufbewahrungsprüfung, nie automatisch.
+
 ## Fall löschen
 
 „Fall löschen“ im Menü „Weitere Aktionen“ im Kopf der Fallakte (nur Bestatter-Administratoren) löscht den Fall endgültig: Falldaten, Fallordner ohne Papierkorb sowie Termine und Aufgaben in den Kalendern. Die Abfrage nennt vorher Hinweise, etwa Rechnungen oder Aufträge mit noch laufender Aufbewahrungsfrist oder Dokumente in Paperless. Gelöscht wird erst mit „Hinweise gelesen – endgültig löschen“. Belege sollten vorher in der Buchhaltung (z. B. DATEV) archiviert sein. Mit einer Akte verknüpfte Fälle (Vorsorge eingelöst, Auftrag weitergeführt) nennt die Abfrage ebenfalls; die andere Akte bleibt erhalten. Nach dem Löschen aktualisiert die App Liste, Arbeitsübersicht, Aufgaben und Termine. Bei gesetztem Legal Hold ist Löschen nicht möglich. Versehentlich gelöscht: „Fall zurückholen“ unter „Backup & Restore“.
@@ -384,6 +398,10 @@ Unter Einstellungen → Administration → „Rechnungswesen“ legen Sie „Rec
 ## Kennung der Niederlassung (Filiale) in die Rechnungsnummer aufnehmen
 
 Rechnungen können die Niederlassung (Filiale) in der Nummer tragen – wahlweise mit dem Niederlassungsschlüssel oder mit der kurzen Kennung, die auch in der Fallnummer steht. Unter Einstellungen → Administration → „Rechnungswesen“ fügen Sie im Feld „Aufbau der Rechnungsnummer“ den Baustein {KENNUNG} (Kennung der Niederlassung, z. B. HB) oder {BRANCH} (Niederlassungsschlüssel, z. B. STAMMHAUS) ein, zum Beispiel {PREFIX}-{KENNUNG}-{YYYY}-{SEQ} für RE-HB-2026-000001. Die Kennung pflegen Sie unter Einstellungen → Stammdaten → „Niederlassungen“ im Feld „Kennung in Fallnummern“ und sichern sie mit „Niederlassung speichern“. Soll jede Niederlassung ab 000001 zählen, wählen Sie die „Zählweise“ „Jährlich je Niederlassung“. Dann „Rechnungseinstellungen speichern“. Der neue Aufbau gilt für neu vergebene Nummern; vorhandene bleiben unverändert.
+
+## Internetrecherche öffentlicher Stellen einrichten
+
+Voraussetzungen: Unter Einstellungen → Administration → „Assistenz“ sind „Bestatter-Assistent aktivieren“ und „Kontrollierte Internetrecherche für öffentliche Organisationen aktivieren“ eingeschaltet und mit „Einstellungen speichern“ gesichert. In Nextcloud ist die App *Kontakte* aktiv, denn Treffer landen im Adressbuch „Bestatter - Organisationen“. Der Nextcloud-Server muss per HTTPS (Port 443) die Adresse nominatim.openstreetmap.org erreichen; führt der Weg ins Internet über einen Proxy, trägt die Nextcloud-Administration ihn in der config.php unter *proxy* ein. Ob alles passt, zeigt die Systemprüfung im Eintrag „Internetrecherche öffentlicher Stellen“: Erreichbarkeit, Proxy, Kontakte und Assistent. Optional eine „Kontakt-E-Mail für OpenStreetMap (optional)“ eintragen. Aufgerufen wird die Recherche im Bestatter-Assistenten über die Schnellwahl „Stelle recherchieren“ oder mit einem Satz wie *Recherchiere Standesamt in Bremen*. Übertragen wird nur der Suchtext, nie personenbezogene Daten.
 
 ## Spracherkennung (Whisper) für die Gesprächsaufnahme freigeben
 
@@ -403,7 +421,7 @@ Unter Einstellungen → Administration → „Backup & Restore“ sichert „Sch
 
 ## Einrichtungspaket erstellen und einspielen
 
-Unter Einstellungen → Administration → „Einrichtungspaket“ fasst „Einrichtungspaket herunterladen“ die gewählten Inhalte (Niederlassungen ohne Bankverbindung, Wertelisten mit Ressourcentypen, Terminplanung mit Terminarten und Ressourcen, Warengruppen, Leistungskatalog, Preislisten, Dokumentvorlagen, Auftragsformulare, Marker, Dokumentarten, Ablaufvorlagen, Ankreuzfelder, typische Fremdkosten, Variantenregeln, Zuschlagsstaffeln, Logos der Niederlassungen) in einer ZIP-Datei zusammen, ohne Fall-, Bank- und Zugangsdaten. Zum Einspielen wählen Sie „Paket auswählen …“: Die Vorschau zeigt je Eintrag den Stand, Hinweise auf fehlende Artikel, Warengruppen, Vorlagen oder Ablageordner und die vorgeschlagene Aktion. Katalog, Preise und Marker werden aktualisiert, vorhandene Formulare, Abläufe und Dokumentvorlagen als inaktive Kopie angelegt, unveränderte Inhalte übersprungen; je Zeile können Sie stattdessen „Ersetzen“ oder „Überspringen“ wählen. „Einspielen“ legt vorher automatisch eine Sicherung an und zeigt danach die Verweisprüfung. Ersetzte Dokumentvorlagen bleiben als datierte Kopie im Vorlagenordner. Für ein neues Rechnungslayout bei der Rechnung „Ersetzen“ wählen.
+Unter Einstellungen → Administration → „Einrichtungspaket“ fasst „Einrichtungspaket herunterladen“ die gewählten Inhalte (Niederlassungen ohne Bankverbindung, Wertelisten mit Ressourcentypen, Terminplanung mit Terminarten und Ressourcen, Warengruppen, Leistungskatalog, Preislisten, Dokumentvorlagen, Auftragsformulare, Marker, Dokumentarten, Ablaufvorlagen, Auftragsarten, Ankreuzfelder, typische Fremdkosten, Variantenregeln, Zuschlagsstaffeln, Anlagevorlagen, Logos der Niederlassungen) in einer ZIP-Datei zusammen, ohne Fall-, Bank- und Zugangsdaten. Zum Einspielen wählen Sie „Paket auswählen …“: Die Vorschau zeigt je Eintrag den Stand, Hinweise auf fehlende Artikel, Warengruppen, Vorlagen oder Ablageordner und die vorgeschlagene Aktion. Katalog, Preise und Marker werden aktualisiert, vorhandene Formulare, Abläufe und Dokumentvorlagen als inaktive Kopie angelegt, unveränderte Inhalte übersprungen; je Zeile können Sie stattdessen „Ersetzen“ oder „Überspringen“ wählen. „Einspielen“ legt vorher automatisch eine Sicherung an und zeigt danach die Verweisprüfung. Ersetzte Dokumentvorlagen bleiben als datierte Kopie im Vorlagenordner. Für ein neues Rechnungslayout bei der Rechnung „Ersetzen“ wählen.
 
 ## Ressourcen, Ressourcentypen und Terminarten in eine andere Installation übernehmen
 
@@ -550,6 +568,10 @@ Unter Einstellungen → „Customizing“ → „E-Mail-Vorlagen“ legen Bestat
 ## Auftragsarten einrichten (Customizing)
 
 Unter Einstellungen → „Customizing“ → „Auftragsarten“ pflegen Bestatter-Administratoren die Arten der Aufträge ohne Sterbefall. „Auftragsart hinzufügen“ legt eine Zeile an: Bezeichnung, „Mit Angaben zur verstorbenen Person“ (bei Überführung, Urnenbeisetzung), „Aktiv“, die Ablage beim Anlegen und die Warengruppen, die die Leistungsauswahl zuerst vorschlägt. „Speichern“ übernimmt die Liste. Verwendete Arten lassen sich nur deaktivieren. Ohne eigene Liste gelten Verkauf, Überführung, Urnenbeisetzung/Seebestattung und Trauerfeier/Abschiednahme.
+
+## Anlagevorlagen einrichten (Customizing)
+
+Unter Einstellungen → „Customizing“ → „Anlagevorlagen“ pflegen Bestatter-Administratoren die Vorlagen für neue Sterbefälle, Aufträge und Vorsorgen, zum Beispiel *Feuerbestattung mit Urnentrauerfeier* oder *Erdbestattung mit Trauerfeier*. „Vorlage hinzufügen“ legt eine Vorlage an: Bezeichnung, Beschreibung, für Sterbefälle, Aufträge und/oder Vorsorgen (bei Aufträgen auf Wunsch mit Auftragsart), Bestattungsvariante und Trauerfeier. Die Leistungen der Vorlage hinterlegen Sie mit „Leistung hinzufügen“: Artikel oder Pakete aus dem Leistungskatalog mit Menge. „Typische Fremdkosten mit übernehmen“ ergänzt bei Sterbefällen die passenden Fremdkosten. „Speichern“ übernimmt die Liste. Im Dialog „Neuen Sterbefall anlegen“ erscheinen danach die aktiven Vorlagen unter „Vorlage“; ihre Leistungen stehen nach dem Anlegen als Entwurf im Reiter „Leistungen“.
 
 ## Wiedervorlage und Portal der Vorsorge einstellen (Customizing)
 

@@ -109,7 +109,7 @@
 #bestatter-app .bp-topbar h1 { margin: 0; font-size: clamp(24px, 2vw, 34px); }
 #bestatter-app .bp-eyebrow {
 	margin: 0 0 4px;
-	color: #4d7c82;
+	color: #3d666c; /* 0.92.10: Kontrast ≥ 4,5 : 1 auch auf getönten Flächen (vorher #4d7c82 = 3,96 : 1) */
 	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: .14em;
@@ -376,7 +376,7 @@
 	padding: 2px 7px;
 	border-radius: 999px;
 	background: #e5f5f3;
-	color: #087f78;
+	color: #06625d; /* 0.92.10: vorher #087f78 = 4,32 : 1 auf #e5f5f3 */
 	font-size: 0.78rem;
 	font-weight: 600;
 	white-space: nowrap;
@@ -1130,6 +1130,7 @@ body > .bp-article-suggestions .bp-article-suggestion small { grid-column: 1 / -
 #bestatter-app .bp-assistant-choices article > div,
 #bestatter-app .bp-assistant-documents article > div:first-child { display: grid; gap: 3px; min-width: 0; }
 #bestatter-app .bp-assistant-choices a { overflow-wrap: anywhere; }
+#bestatter-app .bp-assistant-attribution { margin: 0; font-size: .85em; }
 #bestatter-app .bp-assistant-documents .bp-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #bestatter-app .bp-assistant-sidebar footer { padding-top: 10px; border-top: 1px solid var(--color-border, var(--bp-line)); color: var(--color-text-maxcontrast, var(--bp-muted)); }
 
@@ -2601,3 +2602,43 @@ html.bp-signing #header { visibility: hidden; }
 #bestatter-app .bp-services-section td:nth-child(2) { width: 150px; }
 #bestatter-app .bp-services-section td:nth-child(2) input { width: 100%; min-width: 0; }
 #bestatter-app .bp-scheduling-admin td summary { white-space: normal; }
+
+/* 0.92.10 – Bedienung und Barrierefreiheit */
+/* Platz für den schwebenden „Assistent“-Knopf: am Seitenende liegt nichts mehr darunter. */
+#bestatter-app .bp-workspace { padding-bottom: 104px; }
+/* Links im Fließtext nicht nur über die Farbe erkennbar (WCAG 1.4.1). */
+#bestatter-app .bp-more-link,
+#bestatter-app :is(p, li, small, td, dd, aside) a:not(.bp-primary):not(.bp-secondary):not(.bp-danger):not([role="button"]) { text-decoration: underline; text-underline-offset: 2px; }
+/* Pflichtfelder */
+#bestatter-app .bp-required { margin-left: 3px; color: var(--color-error-text, #b3261e); font-weight: 700; text-decoration: none; cursor: help; }
+/* Rechnung: Herkunft des vorgeschlagenen Leistungszeitraums */
+#bestatter-app .bp-period-note { grid-column: 1 / -1; margin: -4px 0 0; font-size: 13px; }
+/* Aufgaben/Termine: Hinweis auf nicht geladene ältere Einträge */
+#bestatter-app .bp-record-history { margin: 10px 2px 0; font-size: 13px; }
+/* 0.92.11: Abrechnungsprüfung – noch nicht erbrachte Leistungen als gesammelter Hinweis */
+#bestatter-app .bp-billing-exceptions .severity-hinweis { border-left-color: #2e6f9e; background: #eef5fb; }
+#bestatter-app .result-offen { color: #1f4f73; background: #e2eef8; }
+/* 0.92.13: Anlage-Dialog (Dokument, Vorlage) und Anlagevorlagen */
+#bestatter-app .bp-modal form.bp-case-create { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+#bestatter-app .bp-create-suggestions label.bp-inline-check { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 2px 0; color: var(--bp-ink); font-size: 14px; }
+#bestatter-app .bp-create-document { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--color-border, #d8dee4); border-radius: 10px; background: var(--color-background-hover, #f5f7f8); }
+#bestatter-app .bp-create-document h3 { margin: 0; font-size: 1rem; }
+#bestatter-app .bp-create-document p { margin: 0; }
+#bestatter-app .bp-create-scan { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#bestatter-app .bp-create-suggestions { display: grid; gap: 4px; margin: 4px 0 0; padding: 8px 12px; border: 1px solid var(--color-border, #d8dee4); border-radius: 8px; background: var(--color-main-background, #fff); }
+#bestatter-app .bp-create-suggestions legend { font-weight: 600; padding: 0 4px; }
+#bestatter-app .bp-create-template-summary { display: grid; gap: 4px; padding: 8px 12px; border-left: 4px solid var(--color-primary-element); border-radius: 6px; background: var(--color-primary-element-light); }
+#bestatter-app .bp-create-template-summary p, #bestatter-app .bp-create-template-summary ul { margin: 0; }
+#bestatter-app .bp-create-template-summary ul { padding-left: 18px; }
+#bestatter-app .bp-create-summary { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin: 0 0 16px; padding: 12px 16px; border-left: 4px solid var(--color-success, #2d7b41); border-radius: 8px; background: var(--color-success-light, #eaf5ed); }
+#bestatter-app .bp-create-summary ul { margin: 6px 0; padding-left: 18px; }
+#bestatter-app .bp-create-summary p { margin: 0; }
+#bestatter-app .bp-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--color-border-dark, #b7c0c8); border-top-color: var(--color-primary-element); border-radius: 50%; animation: bp-spin 0.9s linear infinite; }
+@keyframes bp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #bestatter-app .bp-spinner { animation: none; } }
+#bestatter-app .bp-creation-template fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+#bestatter-app .bp-creation-template fieldset legend { font-weight: 600; margin-bottom: 4px; }
+@media (max-width: 600px) { #bestatter-app .bp-create-summary { flex-direction: column; } }
+
+/* 0.92.14: Zwischenüberschrift im Formular (Datenschutz → Termine und Aufgaben) */
+#bestatter-app .bp-form-grid > .bp-form-subhead { grid-column: 1 / -1; margin: 10px 0 0; font-size: 14px; }

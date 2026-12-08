@@ -67,6 +67,8 @@ class CaseHistoryFormatter {
 		'INVOICE/CANCELLED_BY_DOCUMENT' => 'Rechnung storniert',
 		'CASE/FOLLOWUP_RECORDS_CLOSED' => 'Offene Folgeeinträge erledigt',
 		'CASE/FOLLOWUP_RECORDS_CANCELLED' => 'Offene Folgeeinträge abgesagt',
+		'CASE/CALENDAR_ARCHIVED' => 'Termine und Aufgaben aus den Nextcloud-Kalendern genommen',
+		'CASE/RECORDS_RETENTION_DELETED' => 'Termine und Aufgaben nach Fristablauf gelöscht',
 		'PROCESS/STARTED' => 'Ablauf gestartet',
 		'PROCESS/STEP_SKIPPED' => 'Ablaufschritt entfällt',
 		'PROCESS/CASE_CLOSED' => 'Fall über den Ablauf abgeschlossen',
@@ -307,8 +309,8 @@ class CaseHistoryFormatter {
 		$technicalOnly = $unchanged || in_array($type . '/' . $action, self::TECHNICAL_ACTIONS, true) || ($fachlich === [] && $technical !== []);
 		return [
 			'title' => $unchanged ? 'Leistungsauswahl ohne Änderung gespeichert' : $this->title($type, $action, $visible, $technicalOnly),
-			'changes' => array_values($visible),
-			'technicalChanges' => array_values($technical),
+			'changes' => $visible,
+			'technicalChanges' => $technical,
 			'technical' => $technicalOnly,
 		];
 	}
@@ -475,6 +477,11 @@ class CaseHistoryFormatter {
 			case 'CASE/FOLLOWUP_RECORDS_CLOSED':
 			case 'CASE/FOLLOWUP_RECORDS_CANCELLED':
 				return (int)($a['count'] ?? 0) > 0 ? [self::line('count', (int)$a['count'] === 1 ? '1 Eintrag' : (int)$a['count'] . ' Einträge')] : [];
+			case 'CASE/CALENDAR_ARCHIVED':
+				// 0.92.14: Stufe 1 – die Einträge bleiben in der Fallakte.
+				return (int)($a['records'] ?? 0) > 0 ? [self::line('count', ((int)$a['records'] === 1 ? '1 Eintrag' : (int)$a['records'] . ' Einträge') . ((int)($a['months'] ?? 0) > 0 ? ', ' . (int)$a['months'] . ' Monate nach Fallabschluss' : '') . '; in der Fallakte weiterhin vorhanden')] : [];
+			case 'CASE/RECORDS_RETENTION_DELETED':
+				return (int)($a['records'] ?? 0) > 0 ? [self::line('count', ((int)$a['records'] === 1 ? '1 Eintrag' : (int)$a['records'] . ' Einträge') . ((int)($a['years'] ?? 0) > 0 ? ', Frist ' . (int)$a['years'] . ((int)$a['years'] === 1 ? ' Jahr' : ' Jahre') : ''))] : [];
 			case 'CAPTURE_IMPORT/CONFIRMED_AND_FILED':
 				return is_array($a['confirmedFields'] ?? null) ? [self::line('fields', count($a['confirmedFields']) . ' Angaben übernommen')] : [];
 		}

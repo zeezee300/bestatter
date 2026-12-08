@@ -50,7 +50,7 @@ class CaseFolderPlanService {
 		$templates = $this->templateUsage();
 		return [
 			'plan' => array_map(fn (array $item): array => $item + [
-				'functions' => array_values(array_keys(array_filter($functions, static fn (string $key): bool => $key === $item['key']))),
+				'functions' => array_keys(array_filter($functions, static fn (string $key): bool => $key === $item['key'])),
 				'templates' => $templates[$item['name']] ?? [],
 				'standard' => array_key_exists($item['key'], InstallationConfigService::STANDARD_FOLDERS),
 			], $plan),

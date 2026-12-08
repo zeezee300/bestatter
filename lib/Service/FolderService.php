@@ -5,13 +5,9 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Service;
 
 use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
-use OCP\IUserSession;
 
 class FolderService {
 	public function __construct(
-		private IRootFolder $rootFolder,
-		private IUserSession $userSession,
 		private InstallationConfigService $installationConfig,
 		private CaseStorageService $storage,
 	) {

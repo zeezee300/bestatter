@@ -92,7 +92,7 @@ class BranchLogoService {
 			throw new \InvalidArgumentException('Das Logo ist leer oder größer als 2 MB.');
 		}
 		$info = @getimagesizefromstring($binary);
-		if (!is_array($info) || !in_array($info[2] ?? 0, [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
+		if (!is_array($info) || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
 			throw new \InvalidArgumentException('Das Logo muss eine PNG-, JPEG-, GIF- oder WebP-Datei sein. Eine SVG-Datei bitte vorher als PNG speichern.');
 		}
 		[$width, $height] = [(int)$info[0], (int)$info[1]];

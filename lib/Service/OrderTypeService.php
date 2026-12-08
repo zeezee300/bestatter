@@ -162,7 +162,7 @@ class OrderTypeService {
 			}
 		}
 		usort($types, static fn (array $left, array $right): int => [$left['sortOrder'], $left['label']] <=> [$right['sortOrder'], $right['label']]);
-		$this->config?->setAppValue(Application::APP_ID, self::CONFIG_KEY, json_encode(['types' => array_values($types)], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+		$this->config?->setAppValue(Application::APP_ID, self::CONFIG_KEY, json_encode(['types' => $types], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 		$this->cache = null;
 		$this->audit?->logSystem('ORDER_TYPES', 'UPDATED', ['types' => array_column($types, 'key')]);
 		return $this->settings();

@@ -6,11 +6,9 @@ namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
 use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\IConfig;
 use OCP\IDBConnection;
-use OCP\IGroupManager;
 
 /**
  * Aufbewahrungsrichtlinie. Änderungen erfolgen ausschließlich über ein bestätigtes OCC-Kommando und nur bei
@@ -22,8 +20,6 @@ class RetentionPolicyService {
 		private IDBConnection $db,
 		private IConfig $config,
 		private AuditService $audit,
-		private IRootFolder $rootFolder,
-		private IGroupManager $groups,
 		private InstallationConfigService $installationConfig,
 		private CaseStorageService $storage,
 		private CaseDeletionService $deletion,
@@ -31,6 +27,7 @@ class RetentionPolicyService {
 		private AppCalendarObjects $calendar,
 		private LabelService $labels,
 		private ?PrecareService $precare = null,
+		private ?RecordCleanupService $recordCleanup = null,
 	) {
 	}
 
@@ -47,6 +44,8 @@ class RetentionPolicyService {
 			'confirmationRequired' => true,
 			'note' => 'Fristen sind vom Betreiber rechtlich festzulegen. Der Hintergrundjob löscht niemals automatisch.',
 			'notices' => $this->policyNotices($this->value('retention_mode', 'ANONYMIZE'), (int)$this->value('retention_years', '10')),
+			// 0.92.14: Termine und Aufgaben (Kalender aufräumen, eigene Fristen) – RecordCleanupService.
+			'records' => $this->recordCleanup?->settings(),
 		];
 	}
 
@@ -63,6 +62,10 @@ class RetentionPolicyService {
 		if ($consultationYears < 1 || $consultationYears > 10) {
 			throw new \InvalidArgumentException('Die Frist für Vorsorge-Beratungen ohne Vertrag muss zwischen 1 und 10 Jahren liegen.');
 		}
+		if (is_array($input['records'] ?? null)) {
+			// Zuerst speichern: eine ungültige Frist bricht ab, bevor sich an der Richtlinie etwas ändert.
+			$this->recordCleanup?->save($input['records']);
+		}
 		$this->config->setAppValue(Application::APP_ID, 'retention_enabled', !empty($input['enabled']) ? 'yes' : 'no');
 		$this->config->setAppValue(Application::APP_ID, 'retention_mode', $mode);
 		$this->config->setAppValue(Application::APP_ID, 'retention_years', (string)$years);
@@ -76,6 +79,10 @@ class RetentionPolicyService {
 		$notices = [];
 		if ($mode === 'DELETE') {
 			$notices[] = 'Modus „Löschen“ entfernt Fälle vollständig – auch Rechnungen, Aufträge und Eingangsrechnungen in der App und im Fallordner. Die gesetzliche Aufbewahrung muss die Buchhaltung (z. B. DATEV) sicherstellen.';
+		}
+		$recordYears = (int)($this->recordCleanup?->settings()['recordRetentionYears'] ?? 0);
+		if ($recordYears > 0 && $recordYears >= $years) {
+			$notices[] = 'Die Frist für Termine und Aufgaben abgeschlossener Fälle (' . $recordYears . ' Jahre) ist nicht kürzer als die Regelfrist (' . $years . ' Jahre); sie werden ohnehin mit dem Fall bearbeitet.';
 		}
 		if ($mode === 'DELETE' && $years < CaseDeletionService::INVOICE_YEARS) {
 			$notices[] = 'Die eingestellte Frist (' . $years . ' Jahre) ist kürzer als die gesetzliche Aufbewahrung von Rechnungen und Buchungsbelegen (' . CaseDeletionService::INVOICE_YEARS . ' Jahre ab Jahresende). Betroffene Fälle werden in der Vorschau einzeln gekennzeichnet.';
@@ -127,7 +134,9 @@ class RetentionPolicyService {
 		}
 		$activePrecare = count(array_filter($precareStates, static fn (array $state): bool => in_array($state['status'], PrecareService::ACTIVE_STATUSES, true)));
 		$deleteMode = $settings['mode'] === 'DELETE';
-		return ['settings' => $settings, 'cutoff' => $cutoff, 'count' => count($rows), 'excludedActivePrecare' => max(0, $activePrecare - count($consultations)), 'cases' => array_map(fn (array $row): array => [
+		// 0.92.14: Termine und Aufgaben – Kalender aufräumen (automatisch) und Löschen nach eigenen Fristen (per occ).
+		$records = $this->recordCleanup !== null ? ['calendarArchive' => $this->recordCleanup->calendarArchivePreview(), 'deletion' => $this->recordCleanup->deletionPreview()] : null;
+		return ['settings' => $settings, 'cutoff' => $cutoff, 'count' => count($rows), 'records' => $records, 'excludedActivePrecare' => max(0, $activePrecare - count($consultations)), 'cases' => array_map(fn (array $row): array => [
 			'id' => (int)$row['id'], 'caseNumber' => (string)$row['case_number'], 'name' => trim((string)$row['first_name'] . ' ' . (string)$row['last_name']), 'status' => (string)$row['status'], 'lastChanged' => (string)$row['updated_at'], 'individualDueDate' => $row['retention_due_at'],
 			'kind' => (string)($row['case_kind'] ?? '') ?: CaseKinds::DEATH, 'reason' => (string)($row['reason'] ?? 'CASE_CLOSED'),
 			// Beim Anonymisieren bleiben Belege erhalten; Beleg-Hinweise nur für den Modus „Löschen“.
@@ -249,6 +258,20 @@ class RetentionPolicyService {
 			$result['processed'][] = $preview['settings']['mode'] === 'DELETE' ? $this->deletion->delete($caseId, 'RETENTION') : $this->anonymizeCase($caseId);
 		}
 		return $result;
+	}
+
+	/**
+	 * 0.92.14: Fällige Termine und Aufgaben löschen (eigene Frist für abgeschlossene Fälle, erledigte Einträge ohne
+	 * Fallbezug) – wie die Fälle nur bei eingeschalteter Richtlinie und über den bestätigten occ-Befehl.
+	 */
+	public function executeRecords(): array {
+		if (!$this->settings()['enabled']) {
+			throw new \InvalidArgumentException('Die Aufbewahrungsrichtlinie ist ausgeschaltet. Bitte zuerst unter Administration → Datenschutz einschalten; es wurde nichts verändert.');
+		}
+		if ($this->recordCleanup === null) {
+			throw new \RuntimeException('Die Bereinigung von Terminen und Aufgaben ist nicht verfügbar.');
+		}
+		return $this->recordCleanup->deleteDue();
 	}
 
 	/**

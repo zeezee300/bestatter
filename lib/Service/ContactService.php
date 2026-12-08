@@ -217,6 +217,10 @@ class ContactService {
 		if (($payload['url'] ?? '') !== '') {
 			$properties['URL'] = (string)$payload['url'];
 		}
+		$note = self::sourceNote($payload);
+		if ($note !== '') {
+			$properties['NOTE'] = $note;
+		}
 		$created = $book->createOrUpdate($properties);
 		return $this->map($created, $book);
 	}
@@ -237,6 +241,34 @@ class ContactService {
 			return $fallback;
 		}
 		throw new \RuntimeException('Das Adressbuch Bestatter - Organisationen wurde nicht gefunden.');
+	}
+
+	/**
+	 * 0.92.12: Herkunft eines aus der Internetrecherche übernommenen Kontakts als Notiz im Adressbuch festhalten
+	 * (Quelle, Link, Abrufdatum, Prüfhinweis). Ohne Quellenangabe bleibt die Notiz leer.
+	 */
+	public static function sourceNote(array $payload): string {
+		$sourceName = trim((string)($payload['sourceName'] ?? ''));
+		$sourceUrl = trim((string)($payload['sourceUrl'] ?? ''));
+		if ($sourceName === '' && $sourceUrl === '') {
+			return '';
+		}
+		$retrieved = trim((string)($payload['retrievedAt'] ?? ''));
+		$timestamp = $retrieved !== '' ? strtotime($retrieved) : false;
+		$parts = ['Übernommen aus der Internetrecherche: ' . ($sourceName !== '' ? $sourceName : 'Webquelle')];
+		if ($sourceUrl !== '' && preg_match('#^https://#i', $sourceUrl) === 1) {
+			$parts[] = 'Quelle: ' . $sourceUrl;
+		}
+		if ($timestamp !== false) {
+			$parts[] = 'Abgerufen am ' . date('d.m.Y', $timestamp);
+		}
+		if (str_contains(mb_strtolower($sourceName), 'openstreetmap')) {
+			$parts[] = 'Daten © OpenStreetMap-Mitwirkende (ODbL)';
+		}
+		if ((bool)($payload['needsOfficialVerification'] ?? false)) {
+			$parts[] = 'Anschrift vor Verwendung anhand der offiziellen Website prüfen';
+		}
+		return mb_substr(implode('. ', $parts) . '.', 0, 1000);
 	}
 
 	private function map(array $contact, IAddressBook $book): array {

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Service;
 
-use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserSession;
 
@@ -30,7 +29,6 @@ class ProcessActionService {
 	public function __construct(
 		private IDBConnection $db,
 		private IUserSession $userSession,
-		private IRootFolder $rootFolder,
 		private RecordService $records,
 		private GroupwareService $groupware,
 		private CaseService $cases,

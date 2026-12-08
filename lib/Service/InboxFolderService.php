@@ -296,8 +296,8 @@ class InboxFolderService {
 			'xml' => preg_match('/^\s*(\xEF\xBB\xBF)?\s*</', $content) === 1,
 			'jpg', 'jpeg' => str_starts_with($content, "\xFF\xD8\xFF"),
 			'png' => str_starts_with($content, "\x89PNG"),
-			'tif', 'tiff' => str_starts_with($content, "II*\x00") || str_starts_with($content, "MM\x00*"),
-			default => false,
+			// tif, tiff – andere Endungen hat ALLOWED_EXTENSIONS oben schon abgewiesen
+			default => str_starts_with($content, "II*\x00") || str_starts_with($content, "MM\x00*"),
 		};
 		if (!$ok) {
 			throw new \InvalidArgumentException('Der Dateiinhalt passt nicht zur Endung „.' . $extension . '“.');

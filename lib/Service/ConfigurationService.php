@@ -6,7 +6,6 @@ namespace OCA\Bestatter\Service;
 
 use OCP\Files\File;
 use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserSession;
 
@@ -16,7 +15,6 @@ class ConfigurationService {
 
 	public function __construct(
 		private IDBConnection $db,
-		private IRootFolder $rootFolder,
 		private IUserSession $userSession,
 		private TeamService $team,
 		private FolderService $folders,
@@ -685,11 +683,4 @@ class ConfigurationService {
 		throw new \InvalidArgumentException('Gespeicherte Konfiguration wurde nicht gefunden.');
 	}
 
-	private function folder(Folder $parent, string $name): Folder {
-		$node = $parent->nodeExists($name) ? $parent->get($name) : $parent->newFolder($name);
-		if (!$node instanceof Folder) {
-			throw new \RuntimeException('„' . $name . '“ ist eine Datei, erwartet wird ein Ordner. Bitte die Datei umbenennen oder entfernen.');
-		}
-		return $node;
-	}
 }

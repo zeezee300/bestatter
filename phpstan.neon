@@ -2,8 +2,9 @@ includes:
     # Ausnahmeliste für Altbefunde – seit 0.75.1 leer. Neue Befunde beheben, nicht hier eintragen.
     - phpstan-baseline.neon
 parameters:
-    # Durchsetzbarer Einstieg; nach Bereinigung des Bestands schrittweise anheben.
-    level: 3
+    # 0.92.10: von 3 auf 5 angehoben (toter Code, unnötige Prüfungen, Argumenttypen bereinigt).
+    # Stufe 6 verlangt Typangaben für alle Arrays (rund 2.000 Stellen) – erst nach schrittweiser Typisierung.
+    level: 5
     paths:
         - lib
     tmpDir: .phpstan-cache
