@@ -148,7 +148,7 @@ class DocumentTemplateFileService {
 			}
 		}
 		preg_match_all('/\{\{order\.choice\.[^{}]+\}\}/u', $text, $matches);
-		$unknown = array_values(array_unique(array_filter($matches[0] ?? [], static fn (string $placeholder): bool => !isset($known[$placeholder]))));
+		$unknown = array_values(array_unique(array_filter($matches[0], static fn (string $placeholder): bool => !isset($known[$placeholder]))));
 		$withoutPlaceholders = (string)preg_replace('/\{\{[^{}]+\}\}/u', '', $text);
 		$staticBoxes = preg_match_all('/[☐☑☒□■]/u', $withoutPlaceholders);
 		return ['active' => count($definitions), 'present' => $present, 'missing' => $missing, 'unknown' => $unknown, 'staticBoxes' => (int)$staticBoxes,

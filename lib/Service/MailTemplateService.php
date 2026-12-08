@@ -304,11 +304,11 @@ class MailTemplateService {
 
 	private function assertPlaceholders(string $text): void {
 		preg_match_all('/\{\{[^{}]+\}\}/u', $text, $matches);
-		$unknown = array_values(array_unique(array_diff($matches[0] ?? [], array_keys(self::PLACEHOLDERS))));
+		$unknown = array_values(array_unique(array_diff($matches[0], array_keys(self::PLACEHOLDERS))));
 		if ($unknown !== []) {
 			throw new \InvalidArgumentException('Unbekannte Platzhalter: ' . implode(', ', $unknown) . '. Zulässig sind die unter der Vorlage aufgeführten Platzhalter.');
 		}
-		if (substr_count($text, '{{') !== count($matches[0] ?? []) || substr_count($text, '}}') !== count($matches[0] ?? [])) {
+		if (substr_count($text, '{{') !== count($matches[0]) || substr_count($text, '}}') !== count($matches[0])) {
 			throw new \InvalidArgumentException('Die Vorlage enthält einen unvollständigen Platzhalter.');
 		}
 	}

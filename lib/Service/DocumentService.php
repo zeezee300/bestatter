@@ -2349,7 +2349,7 @@ class DocumentService {
 				continue;
 			}
 			preg_match_all('/\{\{[^{}]+\}\}/u', $text, $matches, PREG_OFFSET_CAPTURE);
-			foreach (array_reverse($matches[0] ?? []) as [$placeholder, $offset]) {
+			foreach (array_reverse($matches[0]) as [$placeholder, $offset]) {
 				if (!array_key_exists($placeholder, $values) && !$blankUnknown) {
 					continue;
 				}

@@ -50,7 +50,7 @@ class TemplateFieldCatalogService {
 		}
 		preg_match_all('/\{\{[A-Za-z0-9_.]+\}\}/', $source, $matches);
 		// 0.75.2: Platzhalter brauchen einen Namen aus Buchstaben (kein „{{...}}“ aus Kommentaren).
-		$found = array_filter($matches[0] ?? [], static fn (string $placeholder): bool => preg_match('/^\{\{[A-Za-z]/', $placeholder) === 1);
+		$found = array_filter($matches[0], static fn (string $placeholder): bool => preg_match('/^\{\{[A-Za-z]/', $placeholder) === 1);
 		$placeholders = array_values(array_unique(array_merge($placeholders, $found)));
 		sort($placeholders, SORT_NATURAL | SORT_FLAG_CASE);
 		$special = [

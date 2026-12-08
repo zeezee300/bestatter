@@ -618,7 +618,7 @@ class ConfigurationService {
 			}
 			$zip->close();
 			preg_match_all('/\{\{[^{}]+\}\}/u', $text, $matches);
-			$allPlaceholders = $matches[0] ?? [];
+			$allPlaceholders = $matches[0];
 			$found = array_values(array_unique($allPlaceholders));
 			$allowed = array_merge(array_column($this->templateFields->fields(), 'placeholder'), $this->templateFields->legacyPlaceholders());
 			// 0.75.2: Datumsformat für jedes Feld zulässig, z. B. {{case.date_of_birth|date:DD.MM.YYYY}} (wie beim Erzeugen).
