@@ -3,8 +3,13 @@
 #
 #   bash bestatter-update.sh PAKET [Optionen]            # nur prüfen und den Ablauf anzeigen (Probelauf)
 #   bash bestatter-update.sh PAKET [Optionen] --execute  # Update wirklich ausführen
+#   bash bestatter-update.sh --latest [Optionen]         # neueste veröffentlichte Version laden (Probelauf)
+#   bash bestatter-update.sh --latest [Optionen] --execute
 #
 # PAKET: bestatter-x.y.z.tar.gz, .zip oder ein bereits entpackter Ordner „bestatter“.
+# --latest lädt statt eines Pakets die signierte Versionsdatei (updates.json) der GitHub-Releases, prüft ihre Signatur
+# mit den öffentlichen Schlüsseln der installierten App (resources/update-keys), lädt das dort genannte Paket und
+# prüft dessen SHA-256-Prüfsumme. Ist keine neuere Version veröffentlicht, endet das Skript ohne Änderung.
 #
 # Ablauf mit --execute:
 #   1. Prüfsumme (SHA-256) des Pakets prüfen, Paket entpacken, Version und Nextcloud-Kompatibilität prüfen
@@ -17,6 +22,9 @@
 #
 # Optionen:
 #   --execute               Update ausführen (ohne: Probelauf, nichts wird verändert)
+#   --latest                neueste veröffentlichte Version laden (statt PAKET; braucht curl und OpenSSL ≥ 3)
+#   --update-url URL        andere Versionsdatei für --latest (Standard: GitHub-Releases der App)
+#   --keys DIR              Ordner mit öffentlichen Schlüsseln (*.pem) für --latest (Standard: aus der installierten App)
 #   --docker CONTAINER      Nextcloud läuft in Docker (z. B. „nextcloud-aio-nextcloud“ oder der Name aus
 #                           „docker compose ps“); occ und Dateizugriffe laufen dann im Container
 #   --nextcloud DIR         Nextcloud-Ordner auf dem Server (Standard: /var/www/nextcloud oder /var/www/html)
@@ -32,16 +40,20 @@
 #   --allow-downgrade       ältere Version einspielen (nur mit passender Sicherung; Migrationen laufen nicht zurück)
 #   -h, --help              diese Hilfe
 #
-# Rückgabewerte: 0 = in Ordnung, 1 = abgebrochen vor jeder Änderung, 2 = eingespielt, aber die Prüfung oder
-# „occ upgrade“ (für Nextcloud/andere Apps) meldet Fehler, 3 = „occ upgrade“ gescheitert, Wartungsmodus an.
+# Rückgabewerte: 0 = in Ordnung (mit --latest auch: keine neuere Version veröffentlicht), 1 = abgebrochen vor jeder
+# Änderung, 2 = eingespielt, aber die Prüfung oder „occ upgrade“ (für Nextcloud/andere Apps) meldet Fehler,
+# 3 = „occ upgrade“ gescheitert, Wartungsmodus an.
 set -uo pipefail
 
 main() {
 	local PACKAGE="" EXECUTE=0 CONTAINER="" NCDIR="" OCC_CMD="" SHA="" NO_CHECKSUM=0 BACKUP="full" KEEP="" CHECK_USER=""
-	local ALLOW_SAME=0 ALLOW_DOWNGRADE=0
+	local ALLOW_SAME=0 ALLOW_DOWNGRADE=0 LATEST=0 UPDATE_URL="$DEFAULT_UPDATE_URL" KEYS_DIR=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--execute) EXECUTE=1; shift ;;
+			--latest) LATEST=1; shift ;;
+			--update-url) UPDATE_URL="${2:-}"; shift 2 ;;
+			--keys) KEYS_DIR="${2:-}"; shift 2 ;;
 			--docker) CONTAINER="${2:-}"; shift 2 ;;
 			--nextcloud) NCDIR="${2:-}"; shift 2 ;;
 			--occ) OCC_CMD="${2:-}"; shift 2 ;;
@@ -52,14 +64,19 @@ main() {
 			--check-user) CHECK_USER="${2:-}"; shift 2 ;;
 			--allow-same) ALLOW_SAME=1; shift ;;
 			--allow-downgrade) ALLOW_DOWNGRADE=1; shift ;;
-			-h|--help) sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+			-h|--help) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
 			-*) echo "Unbekannte Option: $1 (Hilfe: --help)" >&2; return 1 ;;
 			*) [ -z "$PACKAGE" ] || { echo "Nur ein Paket angeben." >&2; return 1; }; PACKAGE="$1"; shift ;;
 		esac
 	done
 	case "$BACKUP" in full|snapshot|none) ;; *) echo "--backup erwartet full, snapshot oder none" >&2; return 1 ;; esac
-	[ -n "$PACKAGE" ] || { echo "Paket fehlt. Aufruf: bash bestatter-update.sh bestatter-x.y.z.tar.gz [--execute] (Hilfe: --help)" >&2; return 1; }
-	[ -e "$PACKAGE" ] || { echo "Paket nicht gefunden: $PACKAGE" >&2; return 1; }
+	if [ $LATEST -eq 1 ]; then
+		[ -z "$PACKAGE" ] || { echo "Entweder ein Paket angeben oder --latest, nicht beides." >&2; return 1; }
+		case "$UPDATE_URL" in https://*) ;; *) echo "--update-url erwartet eine https-Adresse" >&2; return 1 ;; esac
+	else
+		[ -n "$PACKAGE" ] || { echo "Paket fehlt. Aufruf: bash bestatter-update.sh bestatter-x.y.z.tar.gz [--execute] oder --latest (Hilfe: --help)" >&2; return 1; }
+		[ -e "$PACKAGE" ] || { echo "Paket nicht gefunden: $PACKAGE" >&2; return 1; }
+	fi
 
 	local STAMP; STAMP="$(date +%Y%m%d-%H%M%S)"
 	[ -n "$KEEP" ] || KEEP="$PWD/bestatter-update-$STAMP"
@@ -98,6 +115,12 @@ main() {
 	fi
 	FS_CONTAINER="$CONTAINER"
 	say "occ:            $OCC_CMD"
+
+	# --- 0. Mit --latest: Versionsdatei laden, Signatur prüfen, Paket laden (nur in den temporären Ordner) ----------
+	if [ $LATEST -eq 1 ]; then
+		fetch_latest
+		case $? in 0) ;; 3) return 0 ;; *) return 1 ;; esac
+	fi
 
 	# --- 1. Paket prüfen ---------------------------------------------------------------------------------------
 	local NEWDIR=""
@@ -180,6 +203,7 @@ main() {
 	# === Ab hier wird verändert ====================================================================================
 	mkdir -p "$KEEP" || fail "Ablageordner $KEEP nicht anlegbar"
 	KEEP="$(cd "$KEEP" && pwd)"; KEEP_DIR="$KEEP"
+	if [ $LATEST -eq 1 ]; then cp "$PACKAGE" "$KEEP/" 2>>"$LOG" && printf '%s  %s\n' "$SHA" "$(basename "$PACKAGE")" > "$KEEP/$(basename "$PACKAGE").sha256"; fi
 	local BACKUPPATH=""
 	if [ "$BACKUP" != "none" ]; then
 		say ""; say "Schritt 1: Sicherung …"
@@ -286,6 +310,7 @@ main() {
 LOG=""
 FS_CONTAINER=""
 KEEP_DIR=""
+DEFAULT_UPDATE_URL="https://github.com/zeezee300/bestatter/releases/latest/download/updates.json"
 say() { printf '%s\n' "$*"; [ -n "$LOG" ] && printf '%s\n' "$*" >> "$LOG"; return 0; }
 fail() { say "ABBRUCH: $*"; [ -n "$KEEP_DIR" ] && [ -d "$KEEP_DIR" ] && finish_log "$KEEP_DIR"; exit 1; }
 # occ-Aufruf; OCC_CMD wird bewusst in Wörter zerlegt (z. B. "sudo -u www-data php /var/www/nextcloud/occ").
@@ -302,6 +327,53 @@ app_dir_above() {
 		dir="$(dirname "$dir")"
 	done
 	return 1
+}
+# --latest: signierte Versionsdatei laden und prüfen, dann das Paket in den temporären Ordner laden. Setzt PACKAGE und
+# SHA (Variablen von main). Rückgabe 0 = Paket bereit, 3 = keine neuere Version; Fehler brechen ab (fail).
+fetch_latest() {
+	command -v curl >/dev/null || fail "curl nicht gefunden (für --latest nötig)"
+	command -v openssl >/dev/null || fail "openssl nicht gefunden (für --latest nötig)"
+	local OSSL; OSSL="$(openssl version 2>/dev/null | awk '{print $2}')"
+	case "$OSSL" in 0.*|1.*|"") fail "OpenSSL ${OSSL:-?} kann die Signatur (Ed25519) nicht prüfen; nötig ist 3.0 oder neuer. Alternativ das Paket von der Release-Seite laden und mit .sha256 übergeben." ;; esac
+	local DL="$WORK/latest"; mkdir -p "$DL/keys"
+	if [ -n "$KEYS_DIR" ]; then
+		cp "$KEYS_DIR"/*.pem "$DL/keys/" 2>>"$LOG"
+	else
+		local APP NAME; APP="$(occ app:getpath bestatter 2>>"$LOG" | tr -d '\r\n')"
+		[ -n "$APP" ] || fail "App-Ordner nicht ermittelbar (occ app:getpath bestatter)"
+		for NAME in $(fsout "ls '$APP/resources/update-keys'" | grep -E '^[A-Za-z0-9._-]+\.pem$'); do
+			fsout "cat '$APP/resources/update-keys/$NAME'" > "$DL/keys/$NAME"
+		done
+	fi
+	ls "$DL"/keys/*.pem >/dev/null 2>&1 || fail "Keine öffentlichen Schlüssel gefunden (resources/update-keys der installierten App). Die installierte Version kennt --latest noch nicht: dieses eine Mal das Paket von der Release-Seite laden und mit .sha256 übergeben."
+	say "Versionsdatei:  $UPDATE_URL"
+	curl -fsSL --proto '=https' --max-time 60 -A "Bestatter-Update-Pruefung" -o "$DL/updates.json" "$UPDATE_URL" 2>>"$LOG" || fail "Versionsdatei nicht abrufbar ($UPDATE_URL)"
+	curl -fsSL --proto '=https' --max-time 60 -A "Bestatter-Update-Pruefung" -o "$DL/updates.json.sig" "$UPDATE_URL.sig" 2>>"$LOG" || fail "Signatur der Versionsdatei nicht abrufbar ($UPDATE_URL.sig)"
+	base64 -d < "$DL/updates.json.sig" > "$DL/sig.bin" 2>>"$LOG" || fail "Signatur der Versionsdatei ist unlesbar"
+	local KEY VERIFIED=""
+	for KEY in "$DL"/keys/*.pem; do
+		if openssl pkeyutl -verify -pubin -inkey "$KEY" -rawin -in "$DL/updates.json" -sigfile "$DL/sig.bin" >>"$LOG" 2>&1; then VERIFIED="$(basename "$KEY")"; break; fi
+	done
+	[ -n "$VERIFIED" ] || fail "Die Signatur der Versionsdatei ist ungültig – nichts geladen, nichts verändert"
+	say "Signatur:       in Ordnung ($VERIFIED)"
+	# Die Datei ist signiert und vom Release-Werkzeug mit fester Einrückung geschrieben; gelesen wird nur der Block „app“.
+	local BLOCK LVER LURL LSHA LNAME INSTALLED
+	BLOCK="$(sed -n '/^  "app": {/,/^  }/p' "$DL/updates.json")"
+	LVER="$(printf '%s\n' "$BLOCK" | sed -n 's/^    "version": "\([0-9]*\.[0-9]*\.[0-9]*\)",\{0,1\}$/\1/p' | head -1)"
+	LURL="$(printf '%s\n' "$BLOCK" | sed -n 's/^      "url": "\(https:[^"]*\)",\{0,1\}$/\1/p' | head -1)"
+	LSHA="$(printf '%s\n' "$BLOCK" | sed -n 's/^      "sha256": "\([0-9a-f]\{64\}\)",\{0,1\}$/\1/p' | head -1)"
+	LNAME="$(printf '%s\n' "$BLOCK" | sed -n 's/^      "name": "\(bestatter-[0-9.]*\.tar\.gz\)",\{0,1\}$/\1/p' | head -1)"
+	[ -n "$LVER" ] && [ -n "$LURL" ] && [ -n "$LSHA" ] && [ -n "$LNAME" ] || fail "Die Versionsdatei ist unvollständig (Version, Paket, Prüfsumme)"
+	INSTALLED="$(occ config:app:get bestatter installed_version 2>>"$LOG" | tr -d '\r\n')"
+	say "Veröffentlicht: $LVER (installiert: ${INSTALLED:-?})"
+	if [ -n "$INSTALLED" ] && [ $ALLOW_SAME -eq 0 ] && [ "$(printf '%s\n%s\n' "$LVER" "$INSTALLED" | sort -V | tail -1)" = "$INSTALLED" ]; then
+		say "Keine neuere Version veröffentlicht – nichts zu tun."
+		return 3
+	fi
+	curl -fsSL --proto '=https' --max-time 900 -A "Bestatter-Update-Pruefung" -o "$DL/$LNAME" "$LURL" 2>>"$LOG" || fail "Paket nicht herunterladbar ($LURL)"
+	PACKAGE="$DL/$LNAME"; SHA="$LSHA"
+	say "Paket:          $LNAME geladen"
+	return 0
 }
 finish_log() { cp "$LOG" "$1/update.log" 2>/dev/null && printf 'Protokoll: %s\n' "$1/update.log"; return 0; }
 

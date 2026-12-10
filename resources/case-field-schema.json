@@ -328,6 +328,10 @@
     "key": "cemetery_contact"
   },
   {
+    "label": "Krematorium aus Nextcloud-Kontakten",
+    "key": "crematorium_contact"
+  },
+  {
     "label": "PLZ des letzten Wohnsitzes",
     "key": "last_residence_postal_code"
   },

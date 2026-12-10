@@ -76,7 +76,15 @@ bash bestatter/bin/bestatter-update.sh bestatter-<version>.tar.gz --execute  # U
 # Docker: zusätzlich --docker <container>, z. B. nextcloud-aio-nextcloud
 ```
 
+Ab 0.92.16 lädt `bash bin/bestatter-update.sh --latest` (im Ordner der installierten App) die neueste veröffentlichte Version selbst: Es liest die signierte Versionsdatei der Releases, prüft die Signatur mit den Schlüsseln der installierten App und die Prüfsumme des Pakets und spielt es dann wie oben ein (erst Probelauf, dann `--execute`). Benötigt `curl` und OpenSSL ≥ 3.
+
 Von Hand: den Ordner `custom_apps/bestatter` vollständig durch den neuen Paketinhalt ersetzen und `occ upgrade` ausführen, danach `occ bestatter:update-check`. Migrationen laufen dabei automatisch; neue Hintergrundjobs registriert Nextcloud beim Update. Einzelheiten: Handbuch, Kapitel Technik → Update einspielen.
+
+### Update-Meldung
+
+Die App meldet neue Versionen selbst, ohne Nextcloud App Store: Ein Hintergrundjob liest einmal täglich `https://github.com/zeezee300/bestatter/releases/latest/download/updates.json` und `updates.json.sig`. Die Angaben gelten nur, wenn die Ed25519-Signatur zu einem der öffentlichen Schlüssel in `resources/update-keys/` passt. Übertragen wird nur die Abfrage selbst (keine Version, keine Kunden- oder Falldaten). Bei einer neueren Version erhalten die Bestatter-Administratoren eine Nextcloud-Benachrichtigung; Dashboard und Systemprüfung (Abschnitt „App-Aktualisierung“) zeigen einen Hinweis. Ausschalten in der Systemprüfung oder mit `occ config:app:set bestatter update_check_enabled --value=0`. Die App aktualisiert sich nicht selbst.
+
+Für Herausgeber: `node tools/release/update-keys.mjs neu <ordner-außerhalb-des-projekts>` erzeugt einmalig zwei Schlüsselpaare (aktuell und Reserve) und legt die öffentlichen Schlüssel unter `resources/update-keys/` ab. Den privaten Schlüssel `bestatter-update-1.key` als Repository-Secret `BESTATTER_UPDATE_KEY` hinterlegen (Settings → Secrets and variables → Actions) und beide privaten Schlüssel offline sichern. Bei jedem Versions-Tag erzeugt und signiert der CI-Job „release“ dann `updates.json` mit `tools/release/update-manifest.mjs` und hängt sie an die Release; fehlt das Secret, entsteht die Release ohne `updates.json` (mit Warnung). Enthält der Titel einer Version „Sicherheitsupdate“, wird sie als Sicherheitsupdate gemeldet.
 
 ## Dokumentation
 
@@ -120,12 +128,14 @@ Alle Jobs laufen über den Nextcloud-Cron, nie parallel.
 - `GroupwareRetryJob` (30 Minuten) – wiederholt fehlgeschlagene Übertragungen von Aufgaben und Terminen nach Nextcloud, sobald Kalender bzw. Aufgabenliste der Person existiert.
 - `ScheduledBackupJob` (15 Minuten) – legt nach dem Zeitplan unter Administration → Backup & Restore automatisch Sicherungen an und räumt abgelaufene auf (ab 0.78.0).
 - `CalendarArchiveJob` (täglich) – nimmt erledigte Termine und Aufgaben abgeschlossener Fälle nach der eingestellten Frist (Standard 6 Monate) aus den Nextcloud-Kalendern und Aufgabenlisten; die Einträge bleiben in der Fallakte (ab 0.92.14).
+- `AppUpdateCheckJob` (täglich) – fragt die signierte Versionsdatei der Releases ab und meldet neue Versionen an die Bestatter-Administration (ab 0.92.16, siehe Update-Meldung).
 
 ## Konfiguration
 
 Konfigurationswerte liegen als App-Config in der Nextcloud-Datenbank (`occ config:app:*`), nicht in Dateien. Relevante Schlüssel u. a.:
 
 - `development_reset_enabled` – muss explizit auf `yes` gesetzt sein, damit `occ bestatter:development-reset` überhaupt läuft.
+- `update_check_enabled` – `0` schaltet die tägliche Prüfung auf neue Versionen aus (Standard: an).
 
 Fachliche Einstellungen (Rechnungs- und Fallnummern, Buchhaltungsexport, Installationsparameter, Sicherungszeitplan) werden in der App unter **Einstellungen → Administration** gepflegt; sie liegen ebenfalls in der Datenbank und sind in jeder Sicherung enthalten.
 
@@ -151,7 +161,7 @@ Die PHP-Laufzeitabhängigkeiten (`vendor/`, u. a. für ZUGFeRD und QR-Code) sind
 Das Installationspaket `bestatter-<version>.tar.gz` enthält nur die Laufzeitdateien (gebautes Frontend, `vendor/` ohne Entwicklungsabhängigkeiten, Handbuch, Update-Skript `bin/bestatter-update.sh`), keine Quellen der Oberfläche. Gebaut wird es mit `tools/release/build-package.sh` (prüft vorher, dass `info.xml`, `package.json`, `Application::VERSION` und `CHANGELOG.md` dieselbe Version tragen):
 
 - **Jeder Push:** Sind alle Prüfungen der CI grün, baut der Job „Installationspaket bauen“ das Paket und legt es als Artefakt am Lauf ab (Actions → Lauf → *Artifacts*; nur für angemeldete GitHub-Nutzer, 30 Tage). Gedacht zum Testen.
-- **Versions-Tag `vX.Y.Z`:** Zusätzlich entsteht eine GitHub-Release mit `bestatter-X.Y.Z.tar.gz`, `.zip` und den `.sha256`-Dateien; der Text der Release ist der Abschnitt aus `CHANGELOG.md`. Der Tag muss zur Version in `appinfo/info.xml` passen, sonst bricht der Lauf ab.
+- **Versions-Tag `vX.Y.Z`:** Zusätzlich entsteht eine GitHub-Release mit `bestatter-X.Y.Z.tar.gz`, `.zip`, den `.sha256`-Dateien und der signierten Versionsdatei `updates.json` (siehe Update-Meldung); der Text der Release ist der Abschnitt aus `CHANGELOG.md`. Der Tag muss zur Version in `appinfo/info.xml` passen, sonst bricht der Lauf ab.
 
 Die Pakete aus der CI sind nicht signiert (keine Nextcloud-Codesignatur).
 

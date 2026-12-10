@@ -97,6 +97,20 @@ class TemplateFieldCatalogService {
 			'{{branch.bic}}' => 'BIC der Niederlassung',
 			'{{branch.iban}}' => 'IBAN der Niederlassung',
 			'{{case.branch_city}}' => 'Ort der Niederlassung',
+			'{{case.branch_federal_state}}' => 'Bundesland der Niederlassung (Länderprofil, leer wenn keines gewählt)',
+			// 0.92.15: Krematorium/Friedhof aus den Nextcloud-Kontakten, Termine des Falls je Terminart
+			'{{case.crematorium}}' => 'Krematorium (Name aus den Nextcloud-Kontakten)',
+			'{{case.crematorium_address}}' => 'Anschrift des Krematoriums (aus den Nextcloud-Kontakten)',
+			'{{case.cemetery_address}}' => 'Anschrift des Friedhofs (aus den Nextcloud-Kontakten)',
+			'{{schedule.beisetzung.date}}' => 'Datum des Termins „Beisetzung“ (nächster, sonst letzter, nicht abgesagt)',
+			'{{schedule.beisetzung.time}}' => 'Uhrzeit des Termins „Beisetzung“',
+			'{{schedule.beisetzung.location}}' => 'Ort des Termins „Beisetzung“',
+			'{{schedule.einaescherung.date}}' => 'Datum des Termins „Einäscherung“',
+			'{{schedule.einaescherung.time}}' => 'Uhrzeit des Termins „Einäscherung“',
+			'{{schedule.einaescherung.location}}' => 'Ort des Termins „Einäscherung“',
+			'{{schedule.trauerfeier.date}}' => 'Datum der (ersten) Trauerfeier',
+			'{{schedule.trauerfeier.time}}' => 'Uhrzeit der Trauerfeier',
+			'{{schedule.trauerfeier.location}}' => 'Ort der Trauerfeier',
 			'{{case.branch_email}}' => 'E-Mail der Niederlassung',
 			'{{case.branch_phone}}' => 'Telefon der Niederlassung',
 			'{{case.branch_postal_city}}' => 'PLZ und Ort der Niederlassung',
@@ -187,7 +201,7 @@ class TemplateFieldCatalogService {
 		sort($placeholders, SORT_NATURAL | SORT_FLAG_CASE);
 		$result = array_map(function (string $placeholder) use ($labels, $special): array {
 			$key = trim($placeholder, '{}');
-			$source = str_starts_with($key, 'case.') ? 'Fallstammdaten / berechnete Falldaten' : (str_starts_with($key, 'funeral_event.') ? 'Verknüpfter Trauerfeier-Termin' : (str_starts_with($key, 'service.') ? 'Leistungsposition' : (str_starts_with($key, 'order.') ? 'Auftrag / KVA' : (str_starts_with($key, 'recipient.') ? 'Empfänger der Abmeldung' : (str_starts_with($key, 'advance.') ? 'Rentenservice / Vorschussantrag' : (str_starts_with($key, 'source.') ? 'Workflow-Ausgangseintrag' : 'Berechnetes Feld'))))));
+			$source = str_starts_with($key, 'schedule.') ? 'Termin des Falls je Terminart' : (str_starts_with($key, 'case.') ? 'Fallstammdaten / berechnete Falldaten' : (str_starts_with($key, 'funeral_event.') ? 'Verknüpfter Trauerfeier-Termin' : (str_starts_with($key, 'service.') ? 'Leistungsposition' : (str_starts_with($key, 'order.') ? 'Auftrag / KVA' : (str_starts_with($key, 'recipient.') ? 'Empfänger der Abmeldung' : (str_starts_with($key, 'advance.') ? 'Rentenservice / Vorschussantrag' : (str_starts_with($key, 'source.') ? 'Workflow-Ausgangseintrag' : 'Berechnetes Feld')))))));
 			$name = $labels[$placeholder] ?? $special[$placeholder] ?? ucfirst(str_replace(['case.', 'order.', 'service.', '_', '.'], ['', '', '', ' ', ' – '], $key));
 			return ['placeholder' => $placeholder, 'name' => $name, 'source' => $source];
 		}, $placeholders);

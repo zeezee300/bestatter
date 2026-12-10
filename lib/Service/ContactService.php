@@ -45,6 +45,37 @@ class ContactService {
 		return $result;
 	}
 
+	/**
+	 * 0.92.15: Kontakt aus den Nextcloud-Adressbüchern über seinen Namen (so speichern Felder wie „Friedhof aus
+	 * Nextcloud-Kontakten“ ihren Wert). Gleicher Name ohne Rücksicht auf Groß-/Kleinschreibung und Leerraum; bei mehreren
+	 * Treffern gewinnt der mit der Kategorie (z. B. „Krematorien“). Null, wenn Kontakte aus sind oder nichts passt.
+	 */
+	public function findByTitle(string $title, string $category = ''): ?array {
+		$normalize = static fn (string $value): string => mb_strtolower(trim((string)preg_replace('/\s+/u', ' ', $value)));
+		$needle = $normalize($title);
+		if ($needle === '' || !$this->contacts->isEnabled()) {
+			return null;
+		}
+		$fallback = null;
+		foreach ($this->contacts->getUserAddressBooks() as $book) {
+			if ($book->isSystemAddressBook()) {
+				continue;
+			}
+			foreach ($book->search($title, ['FN', 'ORG'], ['types' => true, 'limit' => 25]) as $contact) {
+				$mapped = $this->map($contact, $book);
+				if ($normalize((string)$mapped['title']) !== $needle) {
+					continue;
+				}
+				$categories = array_map($normalize, explode(',', (string)$mapped['data']['categories']));
+				if ($category === '' || in_array($normalize($category), $categories, true)) {
+					return $mapped;
+				}
+				$fallback ??= $mapped;
+			}
+		}
+		return $fallback;
+	}
+
 	public function find(int $id): ?array {
 		if ($id === 0) {
 			return null;

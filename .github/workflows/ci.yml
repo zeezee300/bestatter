@@ -1,8 +1,9 @@
 # Automatische Prüfungen bei jedem Push und Pull Request (Syntax, Code-Style, PHPStan, Manifest, Frontend-Build).
 # Sind alle Prüfungen grün, baut der Job „package“ bei jedem Push das Installationspaket bestatter-<version>.tar.gz
 # (dasselbe Skript wie lokal) und legt es als Artefakt am Lauf ab. Bei einem Versions-Tag vX.Y.Z hängt der Job
-# „release“ Paket und Prüfsummen zusätzlich an eine GitHub-Release.
-# Unsigniert: keine Nextcloud-Codesignatur, kein Upload in den Nextcloud App Store.
+# „release“ Paket und Prüfsummen zusätzlich an eine GitHub-Release, dazu die signierte Versionsdatei updates.json
+# für die Update-Meldung der installierten Apps (Secret BESTATTER_UPDATE_KEY, nur im Job „release“).
+# Paket unsigniert: keine Nextcloud-Codesignatur, kein Upload in den Nextcloud App Store.
 name: Prüfungen
 
 on:
@@ -200,6 +201,17 @@ jobs:
         with:
           name: ${{ needs.package.outputs.artifact }}
           path: dist
+      - name: Versionsdatei für die Update-Meldung (updates.json) erzeugen und signieren
+        # Installierte Apps lesen einmal täglich …/releases/latest/download/updates.json und prüfen die Signatur
+        # (öffentliche Schlüssel in resources/update-keys). Der private Schlüssel steht nur hier zur Verfügung.
+        env:
+          BESTATTER_UPDATE_KEY: ${{ secrets.BESTATTER_UPDATE_KEY }}
+        run: |
+          if [ -z "$BESTATTER_UPDATE_KEY" ]; then
+            echo "::warning::Secret BESTATTER_UPDATE_KEY fehlt – Release ohne updates.json; installierte Apps melden diese Version nicht (README, Abschnitt Update-Meldung)."
+          else
+            node tools/release/update-manifest.mjs --dist dist --repo "$GITHUB_REPOSITORY"
+          fi
       - name: Release anlegen und Paket anhängen
         env:
           GH_TOKEN: ${{ github.token }}

@@ -29,10 +29,13 @@ class DocumentTemplateFileService {
 	public function status(): array {
 		$folder = $this->folders->templatesFolder();
 		$defaults = $this->defaultNames();
+		$variants = self::regionalVariants($folder);
 		$templates = [];
 		foreach ($this->configuration->documents() as $template) {
 			$key = (string)$template['key'];
-			$templates[] = ['key' => $key, 'system' => in_array($key, self::SYSTEM_KEYS, true), 'defaultName' => $defaults[$key] ?? ''] + $this->fileStatus($folder, basename((string)$template['fileName']));
+			$fileName = basename((string)$template['fileName']);
+			$templates[] = ['key' => $key, 'system' => in_array($key, self::SYSTEM_KEYS, true), 'defaultName' => $defaults[$key] ?? '',
+				'regionalVariants' => $variants[mb_strtolower($fileName)] ?? []] + $this->fileStatus($folder, $fileName);
 		}
 		return ['templates' => $templates, 'templatePath' => (string)($this->folders->configuredPaths()['templates'] ?? '')];
 	}
@@ -85,6 +88,47 @@ class DocumentTemplateFileService {
 		}
 		$this->audit->logSystem('DOCUMENT_TEMPLATE', 'STANDARD_ADOPTED', ['key' => $key, 'fileName' => $fileName, 'backup' => $backup, 'estimate' => $estimate]);
 		return ['changed' => true, 'backup' => $backup, 'estimate' => $estimate, 'status' => $this->fileStatus($folder, $fileName)];
+	}
+
+	/** Länder-Unterordner des Vorlagenordners (Namensräume der Länderprofile). */
+	public const REGIONAL_ROOTS = ['DE', 'AT', 'CH', 'FR'];
+
+	/**
+	 * 0.92.15: Länder- und Landesfassungen im Vorlagenordner, z. B. DE/HB/FEUERBESTATTUNG_ANTRAG.docx oder
+	 * AT/WIEN/STERBEFALLANZEIGE_STANDESAMT_BEARBEITBAR.docx. Ergebnis: Dateiname (klein) → Namensräume („DE/HB“, „AT“ …).
+	 *
+	 * @return array<string, list<string>>
+	 */
+	public static function regionalVariants(Folder $folder): array {
+		$result = [];
+		foreach (self::REGIONAL_ROOTS as $country) {
+			if (!$folder->nodeExists($country)) {
+				continue;
+			}
+			$countryFolder = $folder->get($country);
+			if (!$countryFolder instanceof Folder) {
+				continue;
+			}
+			foreach ($countryFolder->getDirectoryListing() as $node) {
+				if ($node instanceof File) {
+					$result[mb_strtolower($node->getName())][] = $country;
+					continue;
+				}
+				if (!$node instanceof Folder) {
+					continue;
+				}
+				foreach ($node->getDirectoryListing() as $file) {
+					if ($file instanceof File) {
+						$result[mb_strtolower($file->getName())][] = $country . '/' . $node->getName();
+					}
+				}
+			}
+		}
+		foreach ($result as &$namespaces) {
+			sort($namespaces, SORT_NATURAL);
+		}
+		unset($namespaces);
+		return $result;
 	}
 
 	private function fileStatus(Folder $folder, string $fileName): array {

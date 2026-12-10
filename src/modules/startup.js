@@ -41,12 +41,15 @@ export function startupParts(apiBase, urls) {
 /** Lädt die Startkataloge; Ergebnis: Objekt mit allen Schlüsseln aus startupParts(). */
 export async function loadStartupData({ api, apiBase, urls }) {
 	const bundle = await api(`${apiBase}/startup`, { feedback: false }).catch(() => ({})) || {}
-	const entries = await Promise.all(startupParts(apiBase, urls).map(async ([key, url, options = {}]) => {
+	// 0.92.16: zusätzliche Teile ohne Einzelroute (z. B. appUpdate, nur für Administratoren) unverändert übernehmen
+	const parts = startupParts(apiBase, urls)
+	const extras = Object.fromEntries(Object.entries(bundle).filter(([key]) => !parts.some(([part]) => part === key)))
+	const entries = await Promise.all(parts.map(async ([key, url, options = {}]) => {
 		if (Object.prototype.hasOwnProperty.call(bundle, key)) return [key, bundle[key]]
 		const request = api(url, options.optional ? { feedback: false } : {})
 		return [key, options.optional ? await request.catch(() => options.fallback) : await request]
 	}))
-	return Object.fromEntries(entries)
+	return { ...extras, ...Object.fromEntries(entries) }
 }
 
 /** Wurden seit dem letzten Laden Einträge aus Nextcloud übernommen, geändert oder entfernt? */

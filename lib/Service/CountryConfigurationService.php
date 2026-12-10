@@ -17,6 +17,16 @@ class CountryConfigurationService {
 	private const INVOICE_PROFILES = ['ZUGFERD', 'XRECHNUNG', 'NONE'];
 	private const PAYMENT_QR_STANDARDS = ['EPC069-12', 'NONE'];
 	private const AT_STATES = ['WIEN', 'NIEDEROESTERREICH', 'OBEROESTERREICH', 'STEIERMARK', 'TIROL', 'KAERNTEN', 'SALZBURG', 'VORARLBERG', 'BURGENLAND'];
+	/**
+	 * 0.92.15: Bundesländer für deutsche Niederlassungen (Kürzel nach ISO 3166-2:DE ohne „DE-“). Optional; ist eines gewählt,
+	 * sucht die App Behördenvorlagen zuerst im Vorlagen-Unterordner DE/<Kürzel>/ (z. B. DE/HB/) und nimmt sonst die
+	 * bundesweite Fassung.
+	 */
+	private const DE_STATES = [
+		'BW' => 'Baden-Württemberg', 'BY' => 'Bayern', 'BE' => 'Berlin', 'BB' => 'Brandenburg', 'HB' => 'Bremen', 'HH' => 'Hamburg',
+		'HE' => 'Hessen', 'MV' => 'Mecklenburg-Vorpommern', 'NI' => 'Niedersachsen', 'NW' => 'Nordrhein-Westfalen', 'RP' => 'Rheinland-Pfalz',
+		'SL' => 'Saarland', 'SN' => 'Sachsen', 'ST' => 'Sachsen-Anhalt', 'SH' => 'Schleswig-Holstein', 'TH' => 'Thüringen',
+	];
 	private const STATE_LABELS = [
 		'WIEN' => 'Wien', 'NIEDEROESTERREICH' => 'Niederösterreich', 'OBEROESTERREICH' => 'Oberösterreich',
 		'STEIERMARK' => 'Steiermark', 'TIROL' => 'Tirol', 'KAERNTEN' => 'Kärnten', 'SALZBURG' => 'Salzburg',
@@ -108,25 +118,46 @@ class CountryConfigurationService {
 		if ($countryCode === 'AT' && !in_array($federalState, self::AT_STATES, true)) {
 			throw new \InvalidArgumentException('Für eine österreichische Niederlassung muss ein gültiges Bundesland gewählt werden.');
 		}
-		if ($countryCode !== 'AT') {
+		// 0.92.15: Für Deutschland ist das Bundesland optional (Länderfassungen der Behördenvorlagen).
+		if ($countryCode === 'DE' && $federalState !== '' && !isset(self::DE_STATES[$federalState])) {
+			throw new \InvalidArgumentException('Das Bundesland „' . $federalState . '“ ist für eine deutsche Niederlassung nicht bekannt. Bitte ein Bundesland aus der Liste wählen oder das Feld leer lassen.');
+		}
+		if (!in_array($countryCode, ['AT', 'DE'], true)) {
 			$federalState = '';
 		}
 		return compact('countryCode', 'invoiceProfile', 'paymentQrStandard', 'federalState');
 	}
 
 	public function federalStates(string $countryCode): array {
-		if (strtoupper(trim($countryCode)) !== 'AT') {
-			return [];
-		}
-		return array_map(static fn (string $key, string $label): array => ['key' => $key, 'label' => $label], array_keys(self::STATE_LABELS), array_values(self::STATE_LABELS));
+		$labels = match (strtoupper(trim($countryCode))) {
+			'AT' => self::STATE_LABELS,
+			'DE' => self::DE_STATES,
+			default => [],
+		};
+		return array_map(static fn (string $key, string $label): array => ['key' => $key, 'label' => $label], array_keys($labels), array_values($labels));
 	}
 
+	/** 0.92.15: Bezeichnung des Bundeslands einer Niederlassung (leer, wenn keines gewählt ist). */
+	public static function federalStateLabel(string $countryCode, string $federalState): string {
+		$federalState = strtoupper(trim($federalState));
+		return match (strtoupper(trim($countryCode))) {
+			'AT' => self::STATE_LABELS[$federalState] ?? '',
+			'DE' => self::DE_STATES[$federalState] ?? '',
+			default => '',
+		};
+	}
+
+	/**
+	 * Vorlagen-Namensraum der Niederlassung: „DE“, „DE/HB“, „AT/WIEN“ … Dokumente suchen ihre Vorlage zuerst in diesem
+	 * Unterordner des Vorlagenordners. Für Deutschland mit Bundesland ab 0.92.15 „DE/<Kürzel>“ (Rückfall auf die bundesweite Fassung).
+	 */
 	public function templateNamespace(array $branch): string {
 		$code = strtoupper((string)($branch['countryCode'] ?? 'DE'));
 		$profile = $this->profile($code);
 		$namespace = (string)$profile['templateNamespace'];
-		if ($code === 'AT' && trim((string)($branch['federalState'] ?? '')) !== '') {
-			$namespace .= '/' . strtoupper((string)$branch['federalState']);
+		$state = strtoupper(trim((string)($branch['federalState'] ?? '')));
+		if ($state !== '' && self::federalStateLabel($code, $state) !== '') {
+			$namespace .= '/' . $state;
 		}
 		return $namespace;
 	}

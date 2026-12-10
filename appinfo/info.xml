@@ -32,7 +32,7 @@ Access is controlled exclusively through Nextcloud groups. A complete user manua
 Zugriff ausschließlich über Nextcloud-Gruppen. Ein vollständiges Anwenderhandbuch (auch als PDF) ist in der App enthalten.
 
 Die App ist auf Bestattungsunternehmen in Deutschland ausgerichtet; Oberfläche, Dokumente und Handbuch sind deutschsprachig.]]></description>
-	<version>0.92.14</version>
+	<version>0.92.16</version>
     <licence>AGPL-3.0-only</licence>
     <author homepage="https://github.com/zeezee300/bestatter">zeezee300</author>
     <namespace>Bestatter</namespace>
@@ -58,6 +58,7 @@ Die App ist auf Bestattungsunternehmen in Deutschland ausgerichtet; Oberfläche,
 		<job>OCA\Bestatter\BackgroundJob\GroupwareRetryJob</job>
 		<job>OCA\Bestatter\BackgroundJob\ScheduledBackupJob</job>
 		<job>OCA\Bestatter\BackgroundJob\CalendarArchiveJob</job>
+		<job>OCA\Bestatter\BackgroundJob\AppUpdateCheckJob</job>
 	</background-jobs>
     <commands>
         <command>OCA\Bestatter\Command\DevelopmentReset</command>

@@ -75,7 +75,7 @@ class RecordCleanupService {
 		$this->config->setAppValue(Application::APP_ID, 'record_retention_years', (string)$recordYears);
 		$this->config->setAppValue(Application::APP_ID, 'caseless_record_years', (string)$caselessYears);
 		$saved = $this->settings();
-		if (array_diff_assoc(array_diff_key($saved, ['lastCalendarArchive' => true]), array_diff_key($current, ['lastCalendarArchive' => true])) !== []) {
+		if (array_diff_key($saved, ['lastCalendarArchive' => true]) != array_diff_key($current, ['lastCalendarArchive' => true])) {
 			$this->audit->logSystem('RECORD_CLEANUP', 'UPDATED', array_diff_key($saved, ['lastCalendarArchive' => true]));
 		}
 		return $saved;

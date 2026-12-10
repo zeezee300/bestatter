@@ -7,7 +7,7 @@ import { createHelpModule } from './modules/help.js'
 import { createProcessModule } from './modules/process.js'
 import { createLabelsModule } from './modules/labels.js'; import { createPrecareModule } from './modules/precare.js'; import { createCaseNotesModule } from './modules/case-notes.js'
 import { createDocumentKindsModule } from './modules/document-kinds.js'; import { loadStartupData, recordSinceDate, groupwareSyncChanged } from './modules/startup.js'; import { installTableFieldLabels } from './modules/a11y.js'
-import { createNavigation } from './modules/navigation.js'
+import { createNavigation } from './modules/navigation.js'; import { createAppUpdateModule } from './modules/app-update.js'
 import { createCaseGuidance } from './modules/case-guidance.js'; import { createCaseDeletion } from './modules/case-deletion.js'; import { createDocumentTemplatesModule } from './modules/document-templates.js'; import { createOrderSignature } from './modules/order-signature.js'
 import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; import { coalesce, runExclusive } from './modules/save-lock.js'; import { caseKindForView, viewForCaseKind, CASE_LIST_VIEWS, CASE_KIND_LABELS, caseKindOf, caseEyebrow, caseDisplayName, masterNamesMissing, masterNameNotice } from './modules/case-kinds.js'
 (function () {
@@ -195,7 +195,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 			['Betreuerkontakt', ['guardian_contact', 'guardian_name', 'guardian_street', 'guardian_postal_city', 'guardian_country', 'guardian_phone', 'guardian_email', 'guardianship_court', 'guardianship_notes']],
 		],
 		'Bestattung / Grab': [
-			['Bestattung', ['funeral_type', 'with_funeral_ceremony', 'pickup_time', 'surcharge_pickup_rule_key', 'body_height_cm', 'surcharge_height_rule_key', 'body_weight_kg', 'surcharge_weight_rule_key', 'surcharge_other_rule_key', 'cemetery_contact']],
+			['Bestattung', ['funeral_type', 'with_funeral_ceremony', 'pickup_time', 'surcharge_pickup_rule_key', 'body_height_cm', 'surcharge_height_rule_key', 'body_weight_kg', 'surcharge_weight_rule_key', 'surcharge_other_rule_key', 'cemetery_contact', 'crematorium_contact']],
 			['Grab', ['grave_number', 'grave_type', 'grave_holder', 'grave_depth', 'grave_location', 'coffin_urn_size', 'grave_inscription']],
 			['Urne und Hinweise', ['urn_handover_type', 'urn_handover_date', 'funeral_notes']],
 		],
@@ -223,7 +223,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		registry_due_date: 'Frist der Sterbefallanzeige', registry_reference: 'Aktenzeichen / Urkundenreferenz',
 		guardianship_status: 'Betreuung vorhanden?', guardian_contact: 'Kontakt aus Adressbuch', guardian_name: 'Name', guardian_street: 'Straße',
 		guardian_postal_city: 'PLZ / Ort', guardian_country: 'Land', guardian_phone: 'Telefon', guardian_email: 'E-Mail', guardianship_court: 'Betreuungsgericht',
-		guardianship_notes: 'Hinweise', funeral_type: 'Bestattungsart', with_funeral_ceremony: 'Trauerfeier', pickup_time: 'Abholzeit', body_height_cm: 'Körpergröße (cm)', body_weight_kg: 'Körpergewicht (kg)', surcharge_pickup_rule_key: 'Zuschlagsstaffel Abholung', surcharge_height_rule_key: 'Zuschlagsstaffel Größe', surcharge_weight_rule_key: 'Zuschlagsstaffel Gewicht', surcharge_other_rule_key: 'Weitere Zuschlagsstaffel', cemetery_contact: 'Friedhof aus Nextcloud-Kontakten',
+		guardianship_notes: 'Hinweise', funeral_type: 'Bestattungsart', with_funeral_ceremony: 'Trauerfeier', pickup_time: 'Abholzeit', body_height_cm: 'Körpergröße (cm)', body_weight_kg: 'Körpergewicht (kg)', surcharge_pickup_rule_key: 'Zuschlagsstaffel Abholung', surcharge_height_rule_key: 'Zuschlagsstaffel Größe', surcharge_weight_rule_key: 'Zuschlagsstaffel Gewicht', surcharge_other_rule_key: 'Weitere Zuschlagsstaffel', cemetery_contact: 'Friedhof aus Nextcloud-Kontakten', crematorium_contact: 'Krematorium aus Nextcloud-Kontakten',
 		grave_number: 'Grabnummer', grave_type: 'Grabart', grave_holder: 'Grabinhaber', grave_depth: 'Grabtiefe', grave_location: 'Grablage',
 		coffin_urn_size: 'Sarg- / Urnengröße', grave_inscription: 'Inschrift auf Grabmal', urn_handover_type: 'Übergabe der Urne',
 		urn_handover_date: 'Urnenübergabedatum', funeral_notes: 'Bemerkung', responsible_employee: 'Verantwortlicher Mitarbeiter',
@@ -293,7 +293,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 	const paperlessModule = createPaperlessModule(context)
 	Object.assign(context, paperlessModule)
 	const { loadPaperlessInbox, loadPaperlessConfiguration, paperlessInboxView, bindPaperlessInbox, bindPaperlessSettings } = paperlessModule
-	Object.assign(context, createPrecareModule(context), createCaseNotesModule(context)) // 0.89.7: Vorsorge, Einlösen, Auftrag als Sterbefall weiterführen; 0.91.0: Fallnotizen
+	Object.assign(context, createPrecareModule(context), createCaseNotesModule(context), createAppUpdateModule(context)) // 0.92.16: Meldung neuer Versionen (OP-084); 0.89.7: Vorsorge, Einlösen, Auftrag als Sterbefall weiterführen; 0.91.0: Fallnotizen
 	const processModule = createProcessModule(context)
 	Object.assign(context, processModule, { runProcessStepAction: processModule.runStepAction })
 	const { loadProcess, loadProcessAdmin, bindProcess, bindProcessAdmin } = processModule
@@ -567,7 +567,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		bindOrderFormEntry(); bindOrderFormAdmin(); bindBranchLogos(); bindSetupPackage(); bindAccounting()
 		bindArticleAdministration(); bindIncomingInvoices()
 		bindAssistantSettings(); context.bindHelpFeedback?.()
-		bindSystemCheck()
+		bindSystemCheck(); context.bindAppUpdate?.()
 		bindBackupRestore()
 		bindOnboarding()
 		bindOperationsCockpit()
@@ -859,7 +859,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 		const caseId = Number(params.get('caseId') || 0)
 		const taskId = Number(params.get('taskId') || 0)
 		const taskUid = params.get('taskUid') || ''
-		if (!caseId && !taskId && !taskUid) return false
+		if (!caseId && !taskId && !taskUid) return context.openAppUpdateLink ? context.openAppUpdateLink(params) : false // 0.92.16: Link aus der Benachrichtigung „neue Version“
 		try {
 			if (caseId) {
 				state.currentCase = await api(`${urls.cases}/${caseId}`)
@@ -886,7 +886,7 @@ import { UNSAVED_CASE_TABS, isUnsavedCase } from './modules/case-unsaved.js'; im
 	Promise.all([api(urls.dashboard), api(`${apiBase}/dashboard/personal-day`), api(`${apiBase}/cases/search?status=ALL&branch=ALL&responsible=ALL&limit=25&offset=0&kind=${state.caseSearch.kind}`), loadRecordType('task'), loadRecordType('schedule'), api(recordUrl('contact')), loadStartupData({ api, apiBase, urls })]) // 0.92.10: Kataloge gebündelt in /api/startup
 		.then(async ([dashboard, personalDay, caseResult, , , contacts, start]) => {
 			const { team, helpAvailability } = start; state.labels = start.labels; state.documentKinds = start.documentKinds
-			state.dashboard = dashboard; state.personalDay = personalDay; state.team = team; state.cases = caseResult.items || []; state.caseSearch = { ...state.caseSearch, ...caseResult }; state.customizing = start.customizing.lists || []; state.burialVariantRules = start.burialRules || []; state.surchargeRules = start.surcharges || []; Object.assign(state.help, { available: Boolean(helpAvailability?.available), chat: Boolean(helpAvailability?.chat) }); state.records.contact = contacts; applyCatalog(start.articles); state.branches = start.branches; state.documentTemplates = start.documentTemplates; state.documentTemplateOptions = start.documentTemplateOptions; state.deregistrationTemplates = start.deregistrationTemplates; state.invoiceSettings = start.invoiceSettings; state.schedulePresets = start.schedulePresets; state.scheduling = start.scheduling; state.assistantConfiguration = start.assistantConfiguration; state.onboarding = team?.isBestatterAdmin ? await api(`${apiBase}/operations/onboarding`, { feedback: false }).catch(() => ({ ready: true, completed: false })) : { ready: true, completed: false } // 0.92.8: Ersteinrichtung nur für Bestatter-Administratoren abfragen (kein 403 und keine Warnung im Nextcloud-Protokoll bei jedem Seitenaufruf)
+			state.dashboard = dashboard; state.personalDay = personalDay; state.team = team; state.cases = caseResult.items || []; state.caseSearch = { ...state.caseSearch, ...caseResult }; state.customizing = start.customizing.lists || []; state.burialVariantRules = start.burialRules || []; state.surchargeRules = start.surcharges || []; Object.assign(state.help, { available: Boolean(helpAvailability?.available), chat: Boolean(helpAvailability?.chat) }); state.records.contact = contacts; applyCatalog(start.articles); state.branches = start.branches; state.documentTemplates = start.documentTemplates; state.documentTemplateOptions = start.documentTemplateOptions; state.deregistrationTemplates = start.deregistrationTemplates; state.invoiceSettings = start.invoiceSettings; state.schedulePresets = start.schedulePresets; state.scheduling = start.scheduling; state.assistantConfiguration = start.assistantConfiguration; state.appUpdate = start.appUpdate || null; state.onboarding = team?.isBestatterAdmin ? await api(`${apiBase}/operations/onboarding`, { feedback: false }).catch(() => ({ ready: true, completed: false })) : { ready: true, completed: false } // 0.92.8: Ersteinrichtung nur für Bestatter-Administratoren abfragen (kein 403 und keine Warnung im Nextcloud-Protokoll bei jedem Seitenaufruf)
 			initializeAssistantCapture(); await caseGuidance.loadRoleStatus()
 			if (!await openDeepLinkedTask()) { await restoreWorkspace({ state, urls, apiBase, api, loadMasterDataTab, loadRecordType, loadCaseFiles, loadAllCaseFiles, loadCommercial, loadSystemCheck, loadOperationsCockpit, loadReportingSummary, loadPaperlessInbox, loadPaperlessConfiguration, schedulingUrl, deregistrationUrl, notifyWarning }); if (state.view === 'case-detail' && state.currentCase) await Promise.all([loadProcess(state.currentCase.id), context.loadCaseKindData(state.currentCase.id)]); if (state.view === 'customizing' && state.customizingTab === 'processes') await loadProcessAdmin().catch(() => {}); render() }
 			refreshGroupwareSilently().catch(() => {})

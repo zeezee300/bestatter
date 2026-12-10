@@ -41,3 +41,6 @@ js/*.map
 __pycache__/
 .DS_Store
 *.orig
+
+# Private Schlüssel (Signatur der Versionsdatei) nie ins Repository
+*.key

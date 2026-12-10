@@ -65,6 +65,7 @@ class DocumentService {
 		private ?OrderChoiceService $orderChoices = null,
 		private ?IConfig $config = null,
 		private ?PrecareService $precare = null,
+		private ?ContactService $contacts = null,
 	) {
 	}
 
@@ -530,6 +531,7 @@ class DocumentService {
 			'urn_handover_date' => '2026-09-22',
 			'urn_handover_type' => 'Persönliche Übergabe an Angehörige',
 			'cemetery_contact' => 'Friedhof Riensberg',
+			'crematorium_contact' => 'Krematorium Bremen',
 			'last_residence_postal_code' => '28195',
 			'last_residence_city' => 'Bremen',
 			'last_residence_country' => 'Deutschland',
@@ -613,6 +615,13 @@ class DocumentService {
 		$case = [
 			'id' => 0, 'caseNumber' => '2026-0000', 'firstName' => 'Maria', 'lastName' => 'Mustermann',
 			'dateOfDeath' => '2026-09-08', 'branch' => $branchKey, 'masterData' => $masterData,
+			'previewValues' => [
+				'{{case.crematorium_address}}' => 'Beispielweg 5, 28215 Bremen',
+				'{{case.cemetery_address}}' => 'Friedhofstraße 51, 28213 Bremen',
+				'{{schedule.einaescherung.date}}' => '15.09.2026', '{{schedule.einaescherung.time}}' => '09:00', '{{schedule.einaescherung.location}}' => 'Krematorium Bremen',
+				'{{schedule.trauerfeier.date}}' => '20.09.2026', '{{schedule.trauerfeier.time}}' => '11:00', '{{schedule.trauerfeier.location}}' => 'Trauerhalle Friedhof Riensberg, Bremen',
+				'{{schedule.beisetzung.date}}' => '20.09.2026', '{{schedule.beisetzung.time}}' => '12:00', '{{schedule.beisetzung.location}}' => 'Friedhof Riensberg, Bremen',
+			],
 		];
 		$items = [
 			['articleNumber' => '100010', 'title' => 'Sarg "Eiche classic", inkl. Ausstattung', 'quantity' => 1.0, 'unit' => 'STK', 'unitPriceCents' => 89000, 'vatRate' => 19, 'netCents' => 89000, 'vatCents' => 16910, 'grossCents' => 105910, 'positionType' => 'EL', 'sourcePackageName' => ''],
@@ -885,8 +894,8 @@ class DocumentService {
 			'position' => (int)$item['position'], 'positionLabel' => (string)($item['positionLabel'] ?? $item['position']),
 			'packageServiceId' => $item['packageServiceId'] ?? null, 'packageTitle' => (string)($item['packageTitle'] ?? ''), 'packagePosition' => $item['packagePosition'] ?? null, 'printMode' => (string)($item['printMode'] ?? ''),
 		], $invoice['items'] ?? []);
-		$taxableNet = array_sum(array_map(static fn (array $item): int => ($item['positionType'] ?? 'EL') === 'DP' ? 0 : (int)$item['netCents'], $items));
-		$passThrough = array_sum(array_map(static fn (array $item): int => ($item['positionType'] ?? 'EL') === 'DP' ? (int)$item['grossCents'] : 0, $items));
+		$taxableNet = array_sum(array_map(static fn (array $item): int => $item['positionType'] === 'DP' ? 0 : (int)$item['netCents'], $items));
+		$passThrough = array_sum(array_map(static fn (array $item): int => $item['positionType'] === 'DP' ? (int)$item['grossCents'] : 0, $items));
 		$documentStatus = in_array((string)($invoice['status'] ?? ''), ['PRUEFUNG', 'FREIGEGEBEN', 'VERSENDET', 'TEILBEZAHLT', 'BEZAHLT'], true)
 			? 'FINAL'
 			: 'ENTWURF';
@@ -1618,7 +1627,8 @@ class DocumentService {
 				'requiredFields' => $required,
 				'templateNamespace' => $templateNamespace,
 				'seedFrom' => $lookup === 'KOSTENVORANSCHLAG' ? 'BESTATTUNGSAUFTRAG' : '',
-				'regionalTemplateRequired' => $templateNamespace !== '' && in_array($key, self::REGIONAL_TEMPLATE_REQUIRED, true),
+				// 0.92.15: Deutsche Landesfassungen (DE/<Land>) sind optional; fehlt eine, gilt die bundesweite Fassung.
+				'regionalTemplateRequired' => $templateNamespace !== '' && !str_starts_with($templateNamespace, 'DE/') && in_array($key, self::REGIONAL_TEMPLATE_REQUIRED, true),
 			];
 		}
 		throw new \InvalidArgumentException('Die gewählte Dokumentvorlage ist nicht als aktive DOCX-Vorlage eingerichtet.');
@@ -2454,6 +2464,12 @@ class DocumentService {
 			'{{case.branch_name}}' => (string)($branch['name'] ?? $value('branch')), '{{case.branch_address}}' => trim(implode(', ', array_filter([(string)($branch['street'] ?? ''), trim((string)($branch['postalCode'] ?? '') . ' ' . (string)($branch['city'] ?? ''))]))),
 			'{{case.branch_phone}}' => (string)($branch['phone'] ?? ''), '{{case.branch_email}}' => (string)($branch['email'] ?? ''), '{{case.branch_city}}' => (string)($branch['city'] ?? ''),
 			'{{case.branch_street}}' => (string)($branch['street'] ?? ''), '{{case.branch_postal_city}}' => trim((string)($branch['postalCode'] ?? '') . ' ' . (string)($branch['city'] ?? '')),
+			// 0.92.15: Bundesland der Niederlassung (Länderprofil), z. B. für Behördenvorlagen.
+			'{{case.branch_federal_state}}' => CountryConfigurationService::federalStateLabel((string)($branch['countryCode'] ?? 'DE'), (string)($branch['federalState'] ?? '')),
+			// 0.92.15: Krematorium und Friedhof aus den Nextcloud-Kontakten (Name im Fall, Anschrift aus dem Adressbuch).
+			'{{case.crematorium}}' => $value('crematorium_contact'),
+			'{{case.crematorium_address}}' => $this->contactAddress($value('crematorium_contact'), 'Krematorien'),
+			'{{case.cemetery_address}}' => $this->contactAddress($value('cemetery_contact', $value('cemetery')), 'Friedhöfe'),
 			// 0.92.7: Vorschussantrag (Rentenservice) – gefüllt nur über „Formular erzeugen und anhängen“ in der Abmeldung.
 			'{{advance.application_mark}}' => '☐', '{{advance.applicant_name_address}}' => '',
 			'{{case.current_date}}' => date('d.m.Y'), '{{case.recipient_name}}' => $value('recipient_name'), '{{case.recipient_address}}' => $value('recipient_address'),
@@ -2523,9 +2539,111 @@ class DocumentService {
 		if ((int)($case['id'] ?? 0) > 0) {
 			$overrides['{{case.notes}}'] = $this->caseNotesText((int)$case['id']);
 		}
+		// 0.92.15: Termine des Falls je Terminart ({{schedule.beisetzung.date}} …), ohne doppelte Erfassung in den Stammdaten.
+		$overrides += $this->scheduleValues((int)($case['id'] ?? 0));
+		// Vorlagen-Vorschau ohne echten Fall: Beispielwerte für Termine und Kontaktanschriften.
+		if ((int)($case['id'] ?? 0) === 0 && is_array($case['previewValues'] ?? null)) {
+			$overrides = array_replace($overrides, $case['previewValues']);
+		}
 		// 0.76.0: {{marker}} und {{marker.SCHLUESSEL}}
 		$labelValues = $this->labels !== null && (int)($case['id'] ?? 0) > 0 ? $this->labels->placeholderValues((int)$case['id']) : [];
 		return array_merge($values, $overrides, $labelValues);
+	}
+
+	/**
+	 * 0.92.15: Platzhalter für Termine des Falls je Terminart. Je Art zählt der nächste anstehende, nicht abgesagte Termin
+	 * (auch Entwurf, etwa der beim Friedhof angefragte), sonst der letzte vergangene. Ohne passenden Termin bleiben die Werte
+	 * leer und die Zeile im Dokument zum Ausfüllen frei.
+	 */
+	public const SCHEDULE_PLACEHOLDERS = [
+		'beisetzung' => ['presets' => ['BEISETZUNG'], 'words' => ['beisetzung']],
+		'einaescherung' => ['presets' => ['EINAESCHERUNG'], 'words' => ['einäscherung', 'einaescherung', 'kremation', 'krematorium']],
+		'trauerfeier' => ['presets' => ['TRAUERFEIER_1', 'TRAUERFEIER_2'], 'words' => ['trauerfeier']],
+	];
+
+	/** @return array<string, string> */
+	private function scheduleValues(int $caseId): array {
+		$values = [];
+		foreach (array_keys(self::SCHEDULE_PLACEHOLDERS) as $kind) {
+			foreach (['date', 'time', 'location'] as $part) {
+				$values['{{schedule.' . $kind . '.' . $part . '}}'] = '';
+			}
+		}
+		if ($caseId <= 0) {
+			return $values;
+		}
+		try {
+			$query = $this->db->getQueryBuilder();
+			$rows = $query->select('title', 'record_date', 'status', 'payload')->from('bestatter_records')
+				->where($query->expr()->eq('case_id', $query->createNamedParameter($caseId)))
+				->andWhere($query->expr()->eq('record_type', $query->createNamedParameter('schedule')))
+				->orderBy('record_date', 'ASC')
+				->executeQuery()->fetchAllAssociative();
+		} catch (\Throwable) {
+			return $values;
+		}
+		foreach (self::selectSchedules($rows, new \DateTimeImmutable('today', new \DateTimeZone('Europe/Berlin'))) as $kind => $row) {
+			$payload = json_decode((string)($row['payload'] ?? ''), true);
+			$date = new \DateTimeImmutable((string)$row['record_date'], new \DateTimeZone('Europe/Berlin'));
+			$values['{{schedule.' . $kind . '.date}}'] = $date->format('d.m.Y');
+			$values['{{schedule.' . $kind . '.time}}'] = str_contains((string)$row['record_date'], 'T') || str_contains((string)$row['record_date'], ' ') ? $date->format('H:i') : '';
+			$values['{{schedule.' . $kind . '.location}}'] = is_array($payload) ? trim((string)($payload['location'] ?? '')) : '';
+		}
+		return $values;
+	}
+
+	/**
+	 * Termin je Art: der nächste ab heute, sonst der letzte; abgesagte und Termine ohne gültiges Datum zählen nicht.
+	 *
+	 * @param list<array<string, mixed>> $rows nach Datum aufsteigend
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function selectSchedules(array $rows, \DateTimeImmutable $today): array {
+		$selected = [];
+		foreach (self::SCHEDULE_PLACEHOLDERS as $kind => $match) {
+			$upcoming = null;
+			$past = null;
+			foreach ($rows as $row) {
+				if (strtoupper((string)($row['status'] ?? '')) === 'ABGESAGT') {
+					continue;
+				}
+				$payload = json_decode((string)($row['payload'] ?? ''), true);
+				$payload = is_array($payload) ? $payload : [];
+				$preset = strtoupper(trim((string)($payload['schedulePresetKey'] ?? $payload['scheduleTypeKey'] ?? '')));
+				$text = mb_strtolower(trim((string)($payload['appointmentCategory'] ?? '') . ' ' . (string)($row['title'] ?? '')));
+				$matches = $preset !== '' ? in_array($preset, $match['presets'], true) : array_filter($match['words'], static fn (string $word): bool => str_contains($text, $word)) !== [];
+				if (!$matches) {
+					continue;
+				}
+				try {
+					$date = new \DateTimeImmutable(trim((string)($row['record_date'] ?? '')) ?: 'invalid', new \DateTimeZone('Europe/Berlin'));
+				} catch (\Throwable) {
+					continue;
+				}
+				if ($date >= $today) {
+					$upcoming ??= $row;
+				} else {
+					$past = $row;
+				}
+			}
+			if (($upcoming ?? $past) !== null) {
+				$selected[$kind] = $upcoming ?? $past;
+			}
+		}
+		return $selected;
+	}
+
+	/** 0.92.15: Anschrift eines Kontakts aus den Nextcloud-Adressbüchern (Name wie im Fall gespeichert); leer ohne Treffer. */
+	private function contactAddress(string $title, string $category): string {
+		if (trim($title) === '' || $this->contacts === null) {
+			return '';
+		}
+		try {
+			$contact = $this->contacts->findByTitle($title, $category);
+		} catch (\Throwable) {
+			return '';
+		}
+		return trim((string)($contact['data']['addressText'] ?? ''));
 	}
 
 	/** 0.91.1: Text für {{case.notes}} aus den Fallnotizen (siehe CaseNoteRules::documentText). */

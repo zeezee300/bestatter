@@ -12,6 +12,10 @@ return ['routes' => [
 	['name' => 'dashboardApi#team', 'url' => '/api/team', 'verb' => 'GET'],
 	['name' => 'startupApi#startup', 'url' => '/api/startup', 'verb' => 'GET'], // 0.92.10: Startkataloge in einer Abfrage
 	['name' => 'dashboardApi#systemCheck', 'url' => '/api/system-check', 'verb' => 'GET'],
+	// 0.92.16 (OP-084): Prüfung auf neue Versionen (nur Bestatter-Administration)
+	['name' => 'appUpdateApi#status', 'url' => '/api/app-update', 'verb' => 'GET'],
+	['name' => 'appUpdateApi#check', 'url' => '/api/app-update/check', 'verb' => 'POST'],
+	['name' => 'appUpdateApi#saveSettings', 'url' => '/api/app-update/settings', 'verb' => 'PUT'],
 	['name' => 'operationsApi#retentionPolicy', 'url' => '/api/operations/retention', 'verb' => 'GET'],
 	['name' => 'operationsApi#saveRetentionPolicy', 'url' => '/api/operations/retention', 'verb' => 'PUT'],
 	['name' => 'operationsApi#retentionPreview', 'url' => '/api/operations/retention/preview', 'verb' => 'GET'],

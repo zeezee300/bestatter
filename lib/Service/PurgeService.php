@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Service;
 
 use OCA\Bestatter\AppInfo\Application;
+use OCA\Bestatter\BackgroundJob\AppUpdateCheckJob;
 use OCA\Bestatter\BackgroundJob\CalendarArchiveJob;
 use OCA\Bestatter\BackgroundJob\GroupwareRetryJob;
 use OCA\Bestatter\BackgroundJob\MaintenanceJob;
@@ -51,7 +52,7 @@ class PurgeService {
 	}
 
 	/** Hintergrundjobs laut appinfo/info.xml. */
-	private const JOBS = [MaintenanceJob::class, PaperlessSyncJob::class, ProcessScheduleJob::class, GroupwareRetryJob::class, ScheduledBackupJob::class, CalendarArchiveJob::class];
+	private const JOBS = [MaintenanceJob::class, PaperlessSyncJob::class, ProcessScheduleJob::class, GroupwareRetryJob::class, ScheduledBackupJob::class, CalendarArchiveJob::class, AppUpdateCheckJob::class];
 
 	public function preview(): array {
 		$holds = $this->legalHolds();

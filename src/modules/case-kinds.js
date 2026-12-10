@@ -84,7 +84,7 @@ export const ORDER_DECEASED_SECTIONS = {
 	],
 	Durchführung: [
 		['Überführung', ['pickup_time', 'transfer_from', 'transfer_to', 'transfer_status']],
-		['Beisetzung', ['funeral_type', 'cemetery_contact', 'grave_number', 'grave_type', 'grave_location', 'urn_handover_type', 'urn_handover_date', 'funeral_notes']],
+		['Beisetzung', ['funeral_type', 'cemetery_contact', 'crematorium_contact', 'grave_number', 'grave_type', 'grave_location', 'urn_handover_type', 'urn_handover_date', 'funeral_notes']],
 	],
 	Administration: ADMINISTRATION_SECTIONS,
 }
@@ -105,7 +105,7 @@ export const PRECARE_SECTIONS = {
 		['Rentenversicherung', ['pension_insurance_number', 'pension_institution']],
 	],
 	Wünsche: [
-		['Bestattung', ['funeral_type', 'with_funeral_ceremony', 'cemetery_contact', 'coffin_urn_size']],
+		['Bestattung', ['funeral_type', 'with_funeral_ceremony', 'cemetery_contact', 'crematorium_contact', 'coffin_urn_size']],
 		['Grab', ['grave_type', 'grave_location', 'grave_inscription']],
 		['Abschied und Trauerfeier', ['precare_ceremony_place', 'precare_speaker', 'precare_music', 'precare_flowers', 'precare_clothing']],
 		['Weitere Wünsche', ['precare_obituary', 'precare_notify', 'precare_documents_location', 'precare_other_wishes', 'funeral_notes']],

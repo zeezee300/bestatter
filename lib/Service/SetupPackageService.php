@@ -129,6 +129,19 @@ class SetupPackageService {
 				$meta = array_intersect_key($template, array_flip(['key', 'name', 'category', 'description', 'fileName', 'requiredFields', 'outputSubfolder', 'supportsPdf', 'active', 'sortOrder']));
 				$add('document-template', (string)$template['key'], (string)$template['name'], 'dokumentvorlagen/' . $fileName, (string)$node->getContent(), ['template' => $meta]);
 			}
+			// 0.92.15: Länder- und Landesfassungen (DE/HB/…, AT/WIEN/…) nach den bundesweiten Fassungen.
+			$variants = DocumentTemplateFileService::regionalVariants($folder);
+			foreach ($this->configuration->documents() as $template) {
+				$fileName = basename((string)$template['fileName']);
+				foreach ($variants[mb_strtolower($fileName)] ?? [] as $namespace) {
+					$node = $folder->get($namespace . '/' . $fileName);
+					if (!$node instanceof File) {
+						continue;
+					}
+					$add('document-template', (string)$template['key'], (string)$template['name'] . ' – ' . self::namespaceLabel($namespace), 'dokumentvorlagen/' . $namespace . '/' . $fileName, (string)$node->getContent(),
+						['namespace' => $namespace, 'template' => ['fileName' => $fileName]]);
+				}
+			}
 		}
 		if (in_array('order-form', $types, true)) {
 			foreach ($this->orderForms->forms() as $form) {
@@ -286,6 +299,10 @@ class SetupPackageService {
 					$item['defaultAction'] = $item['actions'][0];
 					break;
 				case 'document-template':
+					if (trim((string)($entry['namespace'] ?? '')) !== '') {
+						$this->previewRegionalTemplate($item, $entry, $content, $catalog);
+						break;
+					}
 					$meta = (array)($entry['template'] ?? []);
 					$fileName = basename((string)($meta['fileName'] ?? $entry['file']));
 					$isText = self::templateExtension($fileName) === 'txt';
@@ -357,7 +374,8 @@ class SetupPackageService {
 					$exists = $this->process->templateExists($key);
 					$item['exists'] = $exists;
 					$item['status'] = $exists ? 'VORHANDEN' : 'NEU';
-					$item['warnings'] = $this->process->referenceWarnings($parsed['steps']);
+					// 0.92.15: Keine Warnung für Vorlagen und Terminarten, die dasselbe Paket mitbringt (z. B. Terminart „Einäscherung“).
+					$item['warnings'] = self::withoutPackageReferences($this->process->referenceWarnings($parsed['steps']), $catalog);
 					// 0.89.7: über die normalisierte Fassung vergleichen – ältere Pakete haben kein „caseKinds“ (= Sterbefall), ältere Vorlagen in der
 					// Datenbank nicht alle Felder mit Standardwert. Sonst schlug die Vorschau für inhaltsgleiche Abläufe „Kopie anlegen“ vor.
 					$installed = $exists ? $this->process->comparableExchange($this->process->exportJson($key)['content']) : null;
@@ -482,6 +500,9 @@ class SetupPackageService {
 				$r = $this->priceLists->importCsv((int)$list['id'], $content);
 				return ($r['saved'] ?? 0) . ' Preise übernommen, ' . ($r['unchanged'] ?? 0) . ' unverändert';
 			case 'document-template':
+				if (trim((string)($entry['namespace'] ?? '')) !== '') {
+					return $this->applyRegionalTemplate($key, $entry, $content, $action);
+				}
 				return $this->applyDocumentTemplate($key, (array)($entry['template'] ?? []), $content, $action);
 			case 'order-form':
 				if ($action === 'REPLACE') {
@@ -704,7 +725,46 @@ class SetupPackageService {
 			} catch (\Throwable) { /* Fehler zeigt die Vorschau des Eintrags */
 			}
 		}
-		return ['groups' => array_map(static fn (): bool => true, $groups), 'articles' => array_map(static fn (): bool => true, $articles), 'branches' => $branches, 'resourceTypes' => $resourceTypes];
+		// 0.92.15: Dokumentvorlagen nach dem Einspielen (Installation plus bundesweite Fassungen im Paket) – für Länderfassungen.
+		$documents = [];
+		foreach ($this->configuration->documents() as $template) {
+			$documents[strtoupper((string)$template['key'])] = true;
+		}
+		foreach ($manifest['contents'] as $entry) {
+			if (($entry['type'] ?? '') === 'document-template' && trim((string)($entry['namespace'] ?? '')) === '') {
+				$documents[strtoupper((string)($entry['key'] ?? ''))] = true;
+			}
+		}
+		// 0.92.15: Terminarten, die die Terminplanung des Pakets neu anlegt (mit Bezeichnung).
+		$scheduleTypes = [];
+		foreach ($manifest['contents'] as $entry) {
+			if (($entry['type'] ?? '') === 'scheduling') {
+				try {
+					foreach (SchedulingService::parseExchange($files[$entry['file']] ?? '')['scheduleTypes'] as $type) {
+						if (isset($type['name'])) {
+							$scheduleTypes[$type['key']] = true;
+						}
+					}
+				} catch (\Throwable) { /* Fehler zeigt die Vorschau des Eintrags */
+				}
+			}
+		}
+		return ['groups' => array_map(static fn (): bool => true, $groups), 'articles' => array_map(static fn (): bool => true, $articles), 'branches' => $branches, 'resourceTypes' => $resourceTypes, 'documents' => $documents, 'scheduleTypes' => $scheduleTypes];
+	}
+
+	/**
+	 * 0.92.15: Verweiswarnungen eines Ablaufs ohne die Dokumentvorlagen und Terminarten, die das Paket selbst mitbringt.
+	 *
+	 * @param list<string> $warnings
+	 * @return list<string>
+	 */
+	public static function withoutPackageReferences(array $warnings, array $catalog): array {
+		return array_values(array_filter($warnings, static function (string $warning) use ($catalog): bool {
+			if (preg_match('/Vorlage ([A-Za-z0-9_\-]+) fehlt/u', $warning, $match) === 1 && isset($catalog['documents'][strtoupper($match[1])])) {
+				return false;
+			}
+			return !(preg_match('/Terminart ([A-Za-z0-9_\-]+) fehlt/u', $warning, $match) === 1 && isset($catalog['scheduleTypes'][strtoupper($match[1])]));
+		}));
 	}
 
 	private function requireCustomizing(): CustomizingService {
@@ -806,6 +866,103 @@ class SetupPackageService {
 			$action === 'COPY' => 'als ' . $key . ' angelegt (inaktiv), Datei ' . $fileName,
 			default => 'angelegt, Datei ' . $fileName,
 		};
+	}
+
+	/**
+	 * 0.92.15: Vorschau einer Länder- bzw. Landesfassung („namespace“: DE/HB, AT/WIEN …). Sie liegt im gleichnamigen
+	 * Unterordner des Vorlagenordners und wird für Niederlassungen dieses Länderprofils statt der bundesweiten Datei verwendet.
+	 */
+	private function previewRegionalTemplate(array &$item, array $entry, string $content, array $catalog): void {
+		$namespace = self::regionalNamespace((string)$entry['namespace']);
+		$fileName = $this->regionalFileName((string)$item['key'], $entry);
+		self::checkTemplateContent($fileName, $content);
+		$item['namespace'] = $namespace;
+		$existing = $this->regionalTemplateContent($namespace, $fileName);
+		$item['exists'] = $existing !== null;
+		$item['status'] = $existing !== null ? 'VORHANDEN' : 'NEU';
+		$item['details'] = 'Länderfassung ' . self::namespaceLabel($namespace) . ': ' . $namespace . '/' . $fileName . ' im Vorlagenordner';
+		$same = $existing !== null && $existing === $content;
+		if ($same) {
+			$item['details'] .= ' · Inhalt unverändert';
+		}
+		if (!isset($catalog['documents'][strtoupper((string)$item['key'])])) {
+			$item['warnings'][] = 'Die Vorlage ' . $item['key'] . ' ist weder eingerichtet noch im Paket. Die Länderfassung wird abgelegt, wirkt aber erst, wenn die Vorlage unter Customizing → Dokumentvorlagen eingerichtet ist.';
+		}
+		$item['actions'] = $existing !== null ? ['REPLACE', 'SKIP'] : ['CREATE', 'SKIP'];
+		$item['defaultAction'] = $existing === null ? 'CREATE' : 'SKIP';
+	}
+
+	private function applyRegionalTemplate(string $key, array $entry, string $content, string $action): string {
+		$namespace = self::regionalNamespace((string)$entry['namespace']);
+		$fileName = $this->regionalFileName($key, $entry);
+		self::checkTemplateContent($fileName, $content);
+		$this->configuration->validateTemplateContent($content);
+		$folder = $this->folders->templatesFolder();
+		$target = $folder;
+		foreach (explode('/', $namespace) as $part) {
+			$target = $target->nodeExists($part) ? $target->get($part) : $target->newFolder($part);
+			if (!$target instanceof \OCP\Files\Folder) {
+				throw new \RuntimeException('„' . $namespace . '“ ist im Vorlagenordner kein Ordner. Bitte umbenennen oder entfernen.');
+			}
+		}
+		$keep = '';
+		if ($target->nodeExists($fileName)) {
+			$node = $target->get($fileName);
+			if (!$node instanceof File) {
+				throw new \RuntimeException('„' . $namespace . '/' . $fileName . '“ ist keine Datei.');
+			}
+			if ($action !== 'REPLACE') {
+				throw new \InvalidArgumentException('Die Länderfassung ist bereits vorhanden; nur „Ersetzen“ oder „Überspringen“ ist möglich.');
+			}
+			$keep = self::uniqueFileName($target, self::suffixed($fileName, '-vor-' . date('Y-m-d')));
+			$target->newFile($keep)->putContent($node->getContent());
+			$node->putContent($content);
+		} else {
+			$target->newFile($fileName)->putContent($content);
+		}
+		return 'Länderfassung ' . $namespace . '/' . $fileName . ($keep !== '' ? ' ersetzt (vorherige Fassung: ' . $keep . ')' : ' angelegt');
+	}
+
+	/** Dateiname der Länderfassung: wie die eingerichtete Vorlage gleichen Schlüssels, sonst wie im Paket. */
+	private function regionalFileName(string $key, array $entry): string {
+		$existing = $this->documentByKey($key);
+		$fileName = basename((string)($existing['fileName'] ?? ($entry['template']['fileName'] ?? $entry['file'])));
+		if (!preg_match('/\.docx$/i', $fileName)) {
+			throw new \InvalidArgumentException('Länderfassungen gibt es nur für DOCX-Vorlagen.');
+		}
+		return $fileName;
+	}
+
+	private function regionalTemplateContent(string $namespace, string $fileName): ?string {
+		$folder = $this->folders->templatesFolder();
+		$path = $namespace . '/' . $fileName;
+		if (!$folder->nodeExists($path)) {
+			return null;
+		}
+		$node = $folder->get($path);
+		return $node instanceof File ? (string)$node->getContent() : null;
+	}
+
+	/** Prüft den Namensraum einer Länderfassung: Länderprofil und (bei DE/AT) bekanntes Bundesland. */
+	public static function regionalNamespace(string $namespace): string {
+		$namespace = strtoupper(trim(str_replace('\\', '/', $namespace), '/'));
+		if (!preg_match('#^(DE|AT|CH|FR)(/([A-Z]+))?$#', $namespace, $match)) {
+			throw new \InvalidArgumentException('Unbekannter Vorlagen-Namensraum „' . $namespace . '“ (erwartet z. B. DE/HB oder AT/WIEN).');
+		}
+		$state = (string)($match[3] ?? '');
+		if ($state !== '' && CountryConfigurationService::federalStateLabel($match[1], $state) === '') {
+			throw new \InvalidArgumentException('Unbekanntes Bundesland „' . $state . '“ im Vorlagen-Namensraum ' . $namespace . '.');
+		}
+		if ($state === '' && $match[1] === 'DE') {
+			throw new \InvalidArgumentException('Für Deutschland braucht eine Länderfassung ein Bundesland (z. B. DE/HB); bundesweite Fassungen liegen im Vorlagenordner selbst.');
+		}
+		return $namespace;
+	}
+
+	private static function namespaceLabel(string $namespace): string {
+		$parts = explode('/', $namespace);
+		$label = CountryConfigurationService::federalStateLabel($parts[0], (string)($parts[1] ?? ''));
+		return $label !== '' ? $label : $namespace;
 	}
 
 	// ---------------------------------------------------------------------------------------------- Hilfen

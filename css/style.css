@@ -2642,3 +2642,11 @@ html.bp-signing #header { visibility: hidden; }
 
 /* 0.92.14: Zwischenüberschrift im Formular (Datenschutz → Termine und Aufgaben) */
 #bestatter-app .bp-form-grid > .bp-form-subhead { grid-column: 1 / -1; margin: 10px 0 0; font-size: 14px; }
+/* 0.92.16 (OP-084): Meldung neuer App-Versionen */
+.bp-admin-version { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+#bestatter-app .bp-subtabs .bp-update-badge { min-height: 0; margin: 0; padding: 6px 10px; border: 0; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 800; background: var(--color-warning-hover, #fff3cd); color: var(--color-warning-text, #8a4b08); }
+#bestatter-app .bp-subtabs .bp-update-badge:hover { filter: brightness(0.97); }
+#bestatter-app .bp-subtabs .bp-update-badge.bp-app-update-security { background: var(--color-error, #c62828); color: #fff; }
+#bestatter-app .bp-app-update-notice { display: grid; gap: 10px; margin-bottom: 16px; }
+#bestatter-app .bp-warning.bp-app-update-security { border-left: 4px solid var(--color-error, #c62828); background: var(--color-error-hover, #fdecea); color: var(--color-error-text, #8b1a1a); }
+#bestatter-app #app-update pre.bp-code { white-space: pre-wrap; overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--color-background-dark, #f2f2f2); font-size: 12px; line-height: 1.5; }

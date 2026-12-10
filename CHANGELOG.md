@@ -2,6 +2,20 @@
 
 Je Version ein Abschnitt `## x.y.z – Titel` (Format des Nextcloud App Stores).
 
+## 0.92.16 – Meldung neuer Versionen
+
+- **Neue Version verfügbar:** Die App fragt einmal täglich bei den Releases nach, ob es eine neuere Version gibt. Ist eine verfügbar, erhalten die Bestatter-Administratoren eine Nextcloud-Benachrichtigung (Glocke, auf Wunsch auch als Push in der Nextcloud-App), „Mein Arbeitstag“ zeigt einen Hinweis und Administration → „Systemprüfung“ den neuen Abschnitt „App-Aktualisierung“ mit „Jetzt prüfen“, Änderungen und Anleitung. Sicherheitsupdates sind hervorgehoben.
+- **Geprüfte Angaben, keine Kundendaten:** Die Versionsdatei gilt nur mit gültiger Signatur. Übertragen wird nur die Abfrage selbst – keine Version, keine Kunden- oder Falldaten. Die Prüfung lässt sich in der Systemprüfung ausschalten.
+- **Update mit einem Befehl:** `bin/bestatter-update.sh --latest` lädt die neueste Version, prüft Signatur und Prüfsumme und spielt sie wie bisher mit Sicherung und Prüfung ein (erst Probelauf, dann mit `--execute`). Die App aktualisiert sich weiterhin nicht selbst aus dem Browser.
+
+## 0.92.15 – Behördenvorlagen nach Bundesland
+
+- **Bundesland für deutsche Niederlassungen:** Unter Stammdaten → „Niederlassungen“ lässt sich jetzt auch für Deutschland ein „Bundesland“ wählen (optional). Behördenvorlagen nehmen dann zuerst die Landesfassung aus dem Vorlagen-Unterordner, zum Beispiel *Vorlagen/DE/HB* für Bremen, sonst die bundesweite Fassung. Der Platzhalter `{{case.branch_federal_state}}` schreibt das Bundesland in Dokumente.
+- **Länderfassungen sichtbar und übertragbar:** Customizing → „Dokumentvorlagen“ kennzeichnet Vorlagen mit Landesfassung („Länderfassung DE/HB“). Das Einrichtungspaket überträgt Landesfassungen mit und legt sie im passenden Unterordner ab; eine vorhandene wird nur mit „Ersetzen“ überschrieben und bleibt als datierte Kopie erhalten.
+- **Behördenvorlagen im Standard-Einrichtungspaket:** Antrag auf Feuerbestattung, Anmeldung der zweiten Leichenschau, Übergabeverzeichnis für das Standesamt, Anmeldung einer Bestattung beim Friedhof, Antrag auf ein Grabnutzungsrecht und ein Einsargungsprotokoll – als Arbeitsentwurf zum Prüfen vor dem Versand, für Bremen mit eigener Landesfassung (Institut für Rechtsmedizin, qualifizierte Leichenschau). Der „Standardablauf Sterbefall“ des Pakets erzeugt sie per Knopf in den passenden Schritten.
+- **Krematorium im Fall:** Neues Stammdatenfeld „Krematorium aus Nextcloud-Kontakten“ (Abschnitt „Bestattung“, Kontaktgruppe *Krematorien*). Antrag auf Feuerbestattung und Anmeldung der zweiten Leichenschau übernehmen Name und Anschrift; neue Platzhalter `{{case.crematorium}}`, `{{case.crematorium_address}}` und `{{case.cemetery_address}}`.
+- **Termine in Dokumenten:** Neue Platzhalter `{{schedule.einaescherung.date}}`, `{{schedule.beisetzung.date}}`, `{{schedule.trauerfeier.date}}` (jeweils auch `.time` und `.location`) lesen die Termine des Falls – auch unbestätigte, nicht abgesagte. Die Behördenvorlagen füllen damit Einäscherungs-, Beisetzungs- und Trauerfeiertermin. Das Standard-Einrichtungspaket bringt dazu die Terminart „Einäscherung“ und im Schritt „Krematoriumstermin bestätigen“ den Knopf „Termin „Einäscherung“ anlegen“.
+
 ## 0.92.14 – Erledigte Termine und Aufgaben aufräumen
 
 - **Kalender aufräumen:** Sechs Monate nach dem Fallabschluss nimmt die App erledigte Termine und Aufgaben abgeschlossener und stornierter Fälle aus den Nextcloud-Kalendern und Aufgabenlisten, auch die Kopien bei weiteren Zuständigen. In der Fallakte bleiben sie und tragen „aus dem Kalender genommen (Fall abgeschlossen)“; der Fall-Verlauf nennt die Anzahl. Offene und künftige Einträge bleiben im Kalender. Wird der Fall wieder geöffnet, schreibt Speichern den Eintrag erneut in den Kalender. Läuft täglich automatisch; einstellbar unter Administration → Systemprüfung → „Datenschutz und Betriebsverfahren“ („Kalender aufräumen“, 1 bis 60 Monate), von Hand mit `occ bestatter:calendar-archive`.

@@ -592,6 +592,11 @@ class ConfigurationService {
 		if (!$node instanceof File) {
 			throw new \InvalidArgumentException('Die ausgewählte Vorlage ist keine Datei.');
 		}
+		$this->validateTemplateContent((string)$node->getContent());
+	}
+
+	/** 0.92.15: Platzhalterprüfung einer DOCX-Vorlage anhand ihres Inhalts (auch für Länderfassungen in Unterordnern). */
+	public function validateTemplateContent(string $content): void {
 		if (!class_exists(\ZipArchive::class)) {
 			throw new \RuntimeException('Die PHP-Erweiterung ZipArchive wird zur Prüfung von DOCX-Vorlagen benötigt.');
 		}
@@ -600,7 +605,7 @@ class ConfigurationService {
 			throw new \RuntimeException('Temporäre Vorlagenprüfung konnte nicht vorbereitet werden.');
 		}
 		try {
-			file_put_contents($temp, $node->getContent());
+			file_put_contents($temp, $content);
 			$zip = new \ZipArchive();
 			if ($zip->open($temp) !== true) {
 				throw new \InvalidArgumentException('Die ausgewählte Datei ist kein gültiges DOCX-Dokument.');

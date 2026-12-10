@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Controller;
 
+use OCA\Bestatter\Service\AppUpdateService;
 use OCA\Bestatter\Service\ArticleService;
 use OCA\Bestatter\Service\AssistantService;
 use OCA\Bestatter\Service\BurialVariantRuleService;
@@ -50,6 +51,7 @@ class StartupApiController extends ApiController {
 		private LabelService $labels,
 		private DocumentKindService $documentKinds,
 		private LoggerInterface $logger,
+		private ?AppUpdateService $appUpdates = null,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -76,6 +78,8 @@ class StartupApiController extends ApiController {
 			'helpAvailability' => fn () => $this->help->availability(),
 			'labels' => fn () => $this->labels->catalog(),
 			'documentKinds' => fn () => $this->documentKinds->catalog(),
+			// 0.92.16 (OP-084): Hinweis auf neue Versionen nur für die Bestatter-Administration (sonst null).
+			'appUpdate' => fn () => $this->appUpdates !== null && $this->teamService->isBestatterAdmin() ? $this->appUpdates->status() : null,
 		];
 		$result = [];
 		foreach ($parts as $key => $load) {

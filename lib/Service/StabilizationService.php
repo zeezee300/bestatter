@@ -38,6 +38,7 @@ class StabilizationService {
 		private ?EuroOfficeConversionService $euroOffice = null,
 		private ?AssistantResearchService $research = null,
 		private ?ContactsManager $contactsManager = null,
+		private ?AppUpdateService $appUpdates = null,
 	) {
 	}
 
@@ -118,6 +119,7 @@ class StabilizationService {
 			$this->maintenanceCheck(),
 			$this->backupCheck(),
 			$this->nextcloudCompatibilityCheck(),
+			$this->appUpdateCheck(),
 		];
 
 		$errors = count(array_filter($checks, static fn (array $check): bool => $check['status'] === 'ERROR'));
@@ -263,6 +265,15 @@ class StabilizationService {
 			$status === 'OK' ? '' : 'Kompatibilität mit der nächsten Nextcloud-Hauptversion testen (siehe bereits vorhandene Kompatibilitätsprüfungen früherer Major-Releases) und appinfo/info.xml max-version danach anheben.',
 			['Laufende Version: ' . $runningMajor, 'Deklarierte Höchstversion: ' . $maxSupported],
 			['view' => 'administration', 'tab' => 'system', 'label' => 'Systemprüfung öffnen']);
+	}
+
+	/** 0.92.16 (OP-084): neue App-Version verfügbar? Nur lesend (Ergebnis des täglichen Hintergrundjobs). */
+	private function appUpdateCheck(): array {
+		if ($this->appUpdates === null) {
+			return $this->check('app_update', 'App-Aktualisierung', 'OK', 'Die Prüfung auf neue Versionen ist in dieser Umgebung nicht verfügbar.');
+		}
+		$result = $this->appUpdates->systemCheck();
+		return $this->check('app_update', 'App-Aktualisierung', $result['status'], $result['message'], $result['hint'], $result['details']);
 	}
 
 	private function notificationCheck(): array {
