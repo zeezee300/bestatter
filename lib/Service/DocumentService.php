@@ -25,13 +25,17 @@ class DocumentService {
 		// 0.89.5: Die Fassung 0.89.0 (09643f…) erhält in Abschnitt 2 den Hinweis zu Schätzbeträgen ({{order.price_terms}}).
 		'BESTATTUNGSAUFTRAG.docx' => ['2aba502e61c9ee18af3be3da0926f903644cb1514e22f6fe614fea5f367792ad', '5b8c7241cecb29aad903d4342faaa18bf06a10139168e8015f75f2df899cab80', '7a27d84e99e08c1b235f34c5299bf4c97b881a922b9894b12d519a8079e1b21b', '09643f89e6174279cf79c0167885e067f2cb6d79a6a2e7b0c3ea71ff15a963b6'],
 		// Package version 0.58.0. Individually changed invoice templates remain untouched.
+		// 0.92.21: RECHNUNG und KORREKTUR mit Bezug zur verstorbenen Person ({{case.invoice_subject}}) und zusammengehaltenem
+		// Summenblock (Rechnungsbetrag nicht mehr allein auf der Folgeseite); die Fassung 0.92.9–0.92.20 (fd2cb5…, 535ccd…) wird ersetzt.
 		// 0.92.9: RECHNUNG und KORREKTUR mit breiterer Spalte „Leistung“ und kombinierter Pflichtangabenzeile im Fuß; die Fassungen
 		// 0.92.6–0.92.8 (d7578c…, c5a9fc…) werden unverändert ersetzt.
 		// 0.92.6: RECHNUNG, KORREKTUR und KONDOLENZLISTE_DECKBLATT nur mit neutralen Dokumenteigenschaften (zuletzt geändert von);
 		// Inhalt unverändert. Die Fassungen bis 0.92.5 (86637a…, a81e11…, d3cbb7…) gelten als ältere Standardfassung.
-		'RECHNUNG.docx' => ['94695c36a21897c5b60ac269830ceaad3af40f1dcd327b4bfe07540859582f41', '0866b50e2f279c1e75fb672b512157920ce3017b59ff1db877b60e358be920ec', '86637af2b97441ea7e80b583dc1d87269363f663d92fd7600f4a535417beea74', 'd7578c49ca42d62d548d9a5fb7966199c103692ab1020142486102805337b7e4'],
-		'KORREKTUR.docx' => ['363560163ee34e23b7fb795b3f5ec81830ec3c632fa627101323c78bae22a62f', 'a81e115329c0466fbfaea0f8c5d7ba8e4d64bc06b4e89042a00a30d39c6cce14', 'c5a9fc67aa8e39263e58a2585b2640bd9d54011ba549dc7a8a5df5f1cd3bb5b4'],
+		'RECHNUNG.docx' => ['94695c36a21897c5b60ac269830ceaad3af40f1dcd327b4bfe07540859582f41', 'fd2cb52eb43655c3b64fee1f337568991fbce7563ba3ddc58eb73b8d878f8d15', '0866b50e2f279c1e75fb672b512157920ce3017b59ff1db877b60e358be920ec', '86637af2b97441ea7e80b583dc1d87269363f663d92fd7600f4a535417beea74', 'd7578c49ca42d62d548d9a5fb7966199c103692ab1020142486102805337b7e4'],
+		'KORREKTUR.docx' => ['363560163ee34e23b7fb795b3f5ec81830ec3c632fa627101323c78bae22a62f', '535ccd1d754d2fd83c64fb9938ba9f0873b64fd2c86cc15b0586528b1c91ebce', 'a81e115329c0466fbfaea0f8c5d7ba8e4d64bc06b4e89042a00a30d39c6cce14', 'c5a9fc67aa8e39263e58a2585b2640bd9d54011ba549dc7a8a5df5f1cd3bb5b4'],
 		'KONDOLENZLISTE_DECKBLATT.docx' => ['d3cbb71fee50912b6137d8c07faeaf1aed9e1644cd4bcadd5d10125dfc4d879a'],
+		// 0.92.21: Stammdatenblatt mit „Stand: {{case.current_date}}“ statt des festen Datums „18. August 2026“ (8d423e…).
+		'STAMMDATENBLATT.docx' => ['8d423ee478db8b48c77de4da271889dd2a60a4659212f7f6c03c65fe869cc68c'],
 		// 0.81.0: Abmelde- und Mitteilungsschreiben nennen „Unser Zeichen“ (Fallnummer). Unveränderte Vorgängerfassungen werden ersetzt.
 		'RUNDFUNKBEITRAG_ABMELDUNG.docx' => ['cfdd239c992aa737db4428cc7d1179d7bcb6ddd42d7d55a5ee557b6bfceb6c7b'],
 		'VERTRAGSABMELDUNG_STANDARD.docx' => ['791adeb37e5bdbb73d4a54420978f5937856eb37bc1d007af6979c6621f0de23'],
@@ -66,6 +70,7 @@ class DocumentService {
 		private ?IConfig $config = null,
 		private ?PrecareService $precare = null,
 		private ?ContactService $contacts = null,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -92,6 +97,8 @@ class DocumentService {
 	/** Erklärungen zum Leistungsbeginn (Abschnitt 4) – im Dokument und in der Unterschriftsansicht wortgleich. */
 	public const WITHDRAWAL_REQUEST_TEXT = 'Ich verlange ausdrücklich, dass das Bestattungsunternehmen vor Ablauf der Widerrufsfrist mit den beauftragten Dienstleistungen beginnt.';
 	public const WITHDRAWAL_ACK_TEXT = 'Mir ist bekannt, dass ich bei einem Widerruf einen angemessenen Betrag für die bis dahin erbrachten Dienstleistungen zu zahlen habe und dass mein Widerrufsrecht bei vollständiger Erbringung der Dienstleistungen erlischt.';
+	/** 0.92.19: Namensanfang der kurzlebigen Vorschau-Hilfsdateien im Vorlagenordner (siehe previewPdfFromDocx). */
+	public const PREVIEW_FILE_PREFIX = '.bestatter-preview-';
 	private const SIGNATURE_MARKER = 'BESTATTER-UNTERSCHRIFTSBILD';
 	private const SIGNATURE_REL_ID = 'rIdBestatterUnterschrift';
 	private const SIGNATURE_MEDIA = 'word/media/bestatter-unterschrift.png';
@@ -297,51 +304,13 @@ class DocumentService {
 		);
 		$costing = $this->articles->caseServices((int)$case['id']);
 		$content = $this->replaceDocx((string)$template->getContent(), $this->placeholderData($case, $costing), $costing['items'] ?? [], null, $this->caseBranchKey($case));
-		$tempName = '.bestatter-preview-' . bin2hex(random_bytes(12)) . '.docx';
-		$temp = $templateFolder->newFile($tempName);
-		$temp->putContent($content);
-		$converted = null;
-		try {
-			$pdfContent = null;
-			$providerError = null;
-			if ($this->conversionManager->hasProviders()) {
-				try {
-					$path = $this->conversionManager->convert($temp, 'application/pdf');
-					$converted = $this->rootFolder->get($path);
-					if ($converted instanceof \OCP\Files\File) {
-						$pdfContent = (string)$converted->getContent();
-					}
-				} catch (\Throwable $error) {
-					$providerError = $error;
-				}
-			}
-			if (($pdfContent === null || !str_starts_with($pdfContent, '%PDF-')) && $this->euroOffice->isAvailable()) {
-				$pdfContent = $this->euroOffice->convert($temp);
-			}
-			if ($pdfContent === null || !str_starts_with($pdfContent, '%PDF-')) {
-				if ($providerError !== null) {
-					throw new \RuntimeException('Die Nextcloud-PDF-Konvertierung ist fehlgeschlagen: ' . $providerError->getMessage(), 0, $providerError);
-				}
-				throw new \RuntimeException('Weder Nextcloud noch EuroOffice stellen eine automatische PDF-Konvertierung bereit.');
-			}
-			return [
-				'content' => $pdfContent,
-				'fileName' => $this->safeOutputTitle((string)$definition['title']) . ' - ' . (string)$case['caseNumber'] . ' - Vorschau.pdf',
-				'title' => (string)$definition['title'],
-				'templateKey' => $templateKey,
-			];
-		} finally {
-			if ($converted instanceof \OCP\Files\File && $converted->getId() !== $temp->getId()) {
-				try {
-					$converted->delete();
-				} catch (\Throwable) {
-				}
-			}
-			try {
-				$temp->delete();
-			} catch (\Throwable) {
-			}
-		}
+		$pdfContent = $this->previewPdfFromDocx($templateFolder, $content);
+		return [
+			'content' => $pdfContent,
+			'fileName' => $this->safeOutputTitle((string)$definition['title']) . ' - ' . (string)$case['caseNumber'] . ' - Vorschau.pdf',
+			'title' => (string)$definition['title'],
+			'templateKey' => $templateKey,
+		];
 	}
 
 	/**
@@ -379,51 +348,13 @@ class DocumentService {
 		$template = $this->template($templateFolder, $resolvedFileName);
 		[$case, $costing] = $this->dummyPreviewData();
 		$content = $this->replaceDocx((string)$template->getContent(), $this->placeholderData($case, $costing), $costing['items'], null, $this->caseBranchKey($case));
-		$tempName = '.bestatter-preview-' . bin2hex(random_bytes(12)) . '.docx';
-		$temp = $templateFolder->newFile($tempName);
-		$temp->putContent($content);
-		$converted = null;
-		try {
-			$pdfContent = null;
-			$providerError = null;
-			if ($this->conversionManager->hasProviders()) {
-				try {
-					$path = $this->conversionManager->convert($temp, 'application/pdf');
-					$converted = $this->rootFolder->get($path);
-					if ($converted instanceof \OCP\Files\File) {
-						$pdfContent = (string)$converted->getContent();
-					}
-				} catch (\Throwable $error) {
-					$providerError = $error;
-				}
-			}
-			if (($pdfContent === null || !str_starts_with($pdfContent, '%PDF-')) && $this->euroOffice->isAvailable()) {
-				$pdfContent = $this->euroOffice->convert($temp);
-			}
-			if ($pdfContent === null || !str_starts_with($pdfContent, '%PDF-')) {
-				if ($providerError !== null) {
-					throw new \RuntimeException('Die Nextcloud-PDF-Konvertierung ist fehlgeschlagen: ' . $providerError->getMessage(), 0, $providerError);
-				}
-				throw new \RuntimeException('Weder Nextcloud noch EuroOffice stellen eine automatische PDF-Konvertierung bereit.');
-			}
-			return [
-				'content' => $pdfContent,
-				'fileName' => pathinfo($resolvedFileName, PATHINFO_FILENAME) . ' - Vorschau mit Beispieldaten.pdf',
-				'title' => pathinfo($resolvedFileName, PATHINFO_FILENAME),
-				'templateKey' => '',
-			];
-		} finally {
-			if ($converted instanceof \OCP\Files\File && $converted->getId() !== $temp->getId()) {
-				try {
-					$converted->delete();
-				} catch (\Throwable) {
-				}
-			}
-			try {
-				$temp->delete();
-			} catch (\Throwable) {
-			}
-		}
+		$pdfContent = $this->previewPdfFromDocx($templateFolder, $content);
+		return [
+			'content' => $pdfContent,
+			'fileName' => pathinfo($resolvedFileName, PATHINFO_FILENAME) . ' - Vorschau mit Beispieldaten.pdf',
+			'title' => pathinfo($resolvedFileName, PATHINFO_FILENAME),
+			'templateKey' => '',
+		];
 	}
 
 	/**
@@ -453,6 +384,10 @@ class DocumentService {
 			'profession' => 'Bäckermeisterin i. R.',
 			'birth_place' => 'Bremen',
 			'birth_registry_office' => 'Standesamt Bremen',
+			'birth_registration' => 'INLAND',
+			'birth_register_number' => '1234',
+			'birth_register_year' => '1948',
+			'death_reporter_type' => 'BESTATTER',
 			'branch' => 'Musterhausen',
 			'case_number' => '2026-0000',
 			'civil_status' => 'Verheiratet, jetzt verwitwet',
@@ -568,6 +503,7 @@ class DocumentService {
 			'order_signature_date' => '2026-09-09',
 			'certificate_free_count' => '2',
 			'urkunden_gebuehrenpflichtig' => '3',
+			'urkunden_international' => '1',
 			'kva_number' => 'K-2026-0000',
 			'kva_date' => '2026-09-09',
 			'kva_valid_until' => '2026-10-09',
@@ -590,7 +526,7 @@ class DocumentService {
 			'invoice_service_period_from' => '2026-09-08',
 			'invoice_service_period_to' => '2026-09-20',
 			'invoice_service_period' => '08.09.2026 bis 20.09.2026',
-			'invoice_recipient_name' => 'Peter Mustermann',
+			'invoice_recipient_name' => 'Herrn Peter Mustermann', 'invoice_subject' => 'Bestattung von Erika Mustermann, verstorben am 12.03.2026',
 			'invoice_recipient_address' => 'Musterstraße 12, 28195 Bremen',
 			'invoice_payment_reference' => 'Rechnung R-2026-0042',
 			'invoice_qr_payload' => '',
@@ -790,7 +726,7 @@ class DocumentService {
 	 *
 	 * @return array{case:array,items:list<array>,taxableNet:int,passThrough:int,qrPayload:string,paymentQrPng:?string,documentStatus:string,isReviewDocument:bool,payment:array,branch:array,invoice:array}
 	 */
-	private function invoiceRenderContext(array $case, array $invoice): array {
+	private function invoiceRenderContext(array $case, array $invoice, bool $draftPreview = false): array {
 		$recipient = $invoice['recipient'] ?? [];
 		$settings = $this->configuration->invoiceSettings();
 		$branch = $this->configuration->branchByKey((string)($case['branch'] ?? $case['masterData']['branch'] ?? '')) ?? [];
@@ -826,7 +762,8 @@ class DocumentService {
 		$dueDate = (string)$payment['dueDate'];
 		$invoice['dueDate'] = $dueDate;
 		$qrPayload = (string)$payment['qrPayload'];
-		$paymentQrPng = $qrPayload !== '' ? $this->eInvoices->epcQrImage($invoice, $paymentBranch) : null;
+		// 0.92.19: Die Vorschau vor dem Anlegen zeigt keinen Zahlcode – sie hat noch keine Rechnungsnummer und darf nicht bezahlt werden.
+		$paymentQrPng = $qrPayload !== '' && !$draftPreview ? $this->eInvoices->epcQrImage($invoice, $paymentBranch) : null;
 		if (($payment['snapshotUsed'] ?? false) && is_array($invoice['paymentSnapshot'] ?? null)) {
 			$snapshot = $invoice['paymentSnapshot'];
 			$case['masterData'] = array_merge($case['masterData'] ?? [], [
@@ -847,7 +784,10 @@ class DocumentService {
 			'invoice_service_period_from' => $this->formatDocumentDate((string)($invoice['servicePeriodFrom'] ?? '')),
 			'invoice_service_period_to' => $this->formatDocumentDate((string)($invoice['servicePeriodTo'] ?? '')),
 			'invoice_service_period' => $this->servicePeriodLabel((string)($invoice['servicePeriodFrom'] ?? ''), (string)($invoice['servicePeriodTo'] ?? '')),
-			'invoice_recipient_name' => (string)($recipient['name'] ?? ''),
+			// 0.92.21: Anschrift mit Anrede („Herrn Max Muster“, „Frau Erika Muster“), Firmen ohne Anrede
+			'invoice_recipient_name' => self::addressName((string)($recipient['name'] ?? ''), (string)($recipient['salutation'] ?? ''), trim((string)($recipient['company'] ?? '')) !== ''),
+			// 0.92.21: Bezug zur Akte – „Bestattung von …, verstorben am …“ bzw. „Bestattungsvorsorge für …“
+			'invoice_subject' => self::invoiceSubject($case),
 			// 0.89.7: bei Firmenkunden mit „z. Hd.“ und USt-IdNr. des Empfängers (erscheint so auch in vorhandenen Rechnungsvorlagen)
 			'invoice_recipient_address' => trim(implode(', ', array_filter([trim((string)($recipient['attention'] ?? '')) !== '' ? 'z. Hd. ' . trim((string)$recipient['attention']) : '', (string)($recipient['street'] ?? ''), trim((string)($recipient['postalCode'] ?? '') . ' ' . (string)($recipient['city'] ?? '')), trim((string)($recipient['vatId'] ?? '')) !== '' ? 'USt-IdNr. ' . trim((string)$recipient['vatId']) : '']))),
 			// 0.89.7: Firmenkunden (Person „z. Hd.“, USt-IdNr. des Empfängers)
@@ -880,6 +820,12 @@ class DocumentService {
 			'invoice_correction_amount' => $this->money(abs((int)($invoice['totals']['grossCents'] ?? 0))),
 			'invoice_reference_label' => trim((string)($invoice['referenceInvoiceNumber'] ?? '') . (($invoice['referenceInvoiceDate'] ?? '') !== '' ? ' vom ' . $this->formatDocumentDate((string)$invoice['referenceInvoiceDate']) : '')),
 		]);
+		if ($draftPreview) {
+			$case['masterData'] = array_merge($case['masterData'], [
+				'invoice_qr_payload' => '',
+				'invoice_payment_qr_label' => $qrPayload !== '' ? 'ZAHLCODE FOLGT MIT DER RECHNUNG' : (string)$case['masterData']['invoice_payment_qr_label'],
+			]);
+		}
 		if (($invoice['documentKind'] ?? 'INVOICE') !== 'INVOICE') {
 			$case['masterData'] = array_merge($case['masterData'], [
 				'invoice_payment_qr_label' => '', 'invoice_has_prior' => '0',
@@ -1153,13 +1099,16 @@ class DocumentService {
 	 * invoiceRenderContext()), so an incomplete invoice fails with the same
 	 * clear message here as it would on final generation.
 	 *
+	 * 0.92.19: Mit $draftPreview für eine noch nicht angelegte Rechnung (CommercialService::previewInvoice()):
+	 * Platzhalter statt Rechnungsnummer, kein Zahlcode.
+	 *
 	 * @return array{content:string,fileName:string,title:string,templateKey:string}
 	 */
-	public function previewInvoiceDocumentPdf(array $case, array $invoice): array {
+	public function previewInvoiceDocumentPdf(array $case, array $invoice, bool $draftPreview = false): array {
 		if (!class_exists(\ZipArchive::class)) {
 			throw new \RuntimeException('Die PHP-Erweiterung ZipArchive wird für DOCX-Vorlagen benötigt.');
 		}
-		$context = $this->invoiceRenderContext($case, $invoice);
+		$context = $this->invoiceRenderContext($case, $invoice, $draftPreview);
 		$case = $context['case'];
 		$definition = $this->definition(($invoice['documentKind'] ?? 'INVOICE') !== 'INVOICE' ? 'KORREKTUR' : 'RECHNUNG', $case);
 		if (!$definition['supportsPdf'] || !$this->pdfAvailable()) {
@@ -1175,11 +1124,28 @@ class DocumentService {
 			(bool)($definition['regionalTemplateRequired'] ?? false),
 		);
 		$costing = ['items' => $context['items'], 'totals' => $context['invoice']['totals'] ?? [], 'invoiceTaxableNetCents' => $context['taxableNet'], 'invoicePassThroughCents' => $context['passThrough']];
-		$embeddedPaymentQr = $context['qrPayload'] !== '' ? $context['paymentQrPng'] : null;
+		// 0.92.19: Wie generateInvoice(): ohne Zahlcode ein leeres Bild statt des Musters aus der Vorlage (vorher blieb
+		// das Muster in der Vorschau einer Lastschrift-Rechnung stehen). Die Vorschau vor dem Anlegen zeigt nie einen Zahlcode.
+		$embeddedPaymentQr = $context['qrPayload'] !== '' && !$draftPreview ? (string)$context['paymentQrPng'] : '';
 		$content = $this->replaceDocx((string)$template->getContent(), $this->placeholderData($case, $costing), $costing['items'], $embeddedPaymentQr, $this->caseBranchKey($case));
-		$tempName = '.bestatter-preview-' . bin2hex(random_bytes(12)) . '.docx';
-		$temp = $templateFolder->newFile($tempName);
-		$temp->putContent($content);
+		$pdfContent = $this->previewPdfFromDocx($templateFolder, $content);
+		return [
+			'content' => $pdfContent,
+			'fileName' => $this->safeOutputTitle((string)$definition['title']) . ' - ' . (string)$case['caseNumber'] . ' - Vorschau.pdf',
+			'title' => (string)$definition['title'],
+			'templateKey' => 'RECHNUNG',
+		];
+	}
+
+	/**
+	 * 0.92.19: Wandelt eine befüllte DOCX für eine Vorschau in ein PDF. Die Hilfsdatei
+	 * „.bestatter-preview-….docx“ im Vorlagenordner und die Ausgabe des Konverters werden
+	 * danach ohne Papierkorb gelöscht: Sie enthalten Fall- und Personendaten und blieben
+	 * sonst bis zum Ablauf der Papierkorb-Frist im Papierkorb des Kontos liegen
+	 * (Befund Pilot 14.12.2026: ein Eintrag je Vorschau).
+	 */
+	private function previewPdfFromDocx(Folder $folder, string $docx): string {
+		$temp = $folder->newFile(self::PREVIEW_FILE_PREFIX . bin2hex(random_bytes(12)) . '.docx', $docx);
 		$converted = null;
 		try {
 			$pdfContent = null;
@@ -1204,22 +1170,38 @@ class DocumentService {
 				}
 				throw new \RuntimeException('Weder Nextcloud noch EuroOffice stellen eine automatische PDF-Konvertierung bereit.');
 			}
-			return [
-				'content' => $pdfContent,
-				'fileName' => $this->safeOutputTitle((string)$definition['title']) . ' - ' . (string)$case['caseNumber'] . ' - Vorschau.pdf',
-				'title' => (string)$definition['title'],
-				'templateKey' => 'RECHNUNG',
-			];
+			return $pdfContent;
 		} finally {
 			if ($converted instanceof \OCP\Files\File && $converted->getId() !== $temp->getId()) {
-				try {
-					$converted->delete();
-				} catch (\Throwable) {
-				}
+				$this->deleteWithoutTrash($converted);
 			}
+			$this->deleteWithoutTrash($temp);
+		}
+	}
+
+	/**
+	 * 0.92.19: Löscht eine kurzlebige Hilfsdatei endgültig, ohne Umweg über den Papierkorb
+	 * (auch in Teamordnern: deren Papierkorb hängt ebenfalls am Papierkorb-Verwalter).
+	 * Ohne die App „Gelöschte Dateien“ wird normal gelöscht.
+	 */
+	private function deleteWithoutTrash(\OCP\Files\Node $node): void {
+		$trash = null;
+		$trashManager = 'OCA\\Files_Trashbin\\Trash\\ITrashManager';
+		if (interface_exists($trashManager)) {
 			try {
-				$temp->delete();
+				$trash = \OCP\Server::get($trashManager);
+				$trash->pauseTrash();
 			} catch (\Throwable) {
+				$trash = null;
+			}
+		}
+		try {
+			$node->delete();
+		} catch (\Throwable) {
+			// Aufräumen darf die Vorschau nicht scheitern lassen.
+		} finally {
+			if ($trash !== null) {
+				$trash->resumeTrash();
 			}
 		}
 	}
@@ -2007,6 +1989,15 @@ class DocumentService {
 		// Stornierte Positionen und Paket-Köpfe (Summenzeilen) gehören nicht in Beleg- und Steuerzeilen;
 		// die Paketzeile entsteht beim Druck aus ihren Unterpositionen.
 		$services = array_values(array_filter($services, static fn (array $service): bool => ($service['serviceStatus'] ?? '') !== 'STORNIERT' && empty($service['isPackageHeader'])));
+		// 0.92.17: Im Testbetrieb (Standard) die Kennzeichnung „Testumgebung – Musterdokument“ in die Fußzeilen setzen,
+		// ohne Fußzeile ans Ende des Haupttexts. So geht kein Ausdruck aus der Testinstanz als echtes Schreiben durch.
+		$testMark = isset($this->operatingMode) && $this->operatingMode->markDocuments();
+		$footers = [];
+		for ($i = 0; $i < $zip->numFiles; $i++) {
+			if (preg_match('#^word/footer[0-9]*\.xml$#', (string)$zip->getNameIndex($i))) {
+				$footers[] = (string)$zip->getNameIndex($i);
+			}
+		}
 		for ($i = 0; $i < $zip->numFiles; $i++) {
 			$name = $zip->getNameIndex($i);
 			if (in_array($name, $logoPlaceholders['media'], true)) {
@@ -2040,6 +2031,9 @@ class DocumentService {
 				$xml = self::fitImageExtents($xml, $logoPlaceholders['rels'][$name], (int)($logoSize[0] ?? 0), (int)($logoSize[1] ?? 0));
 			}
 			$replaced = $this->replaceTextPlaceholders($xml, $values);
+			if ($testMark && ($footers !== [] ? in_array($name, $footers, true) : $name === 'word/document.xml')) {
+				$replaced = self::markTestDocumentPart($replaced);
+			}
 			if ($name === 'word/document.xml') {
 				$documentXml = $replaced;
 			}
@@ -2060,6 +2054,30 @@ class DocumentService {
 			throw new \RuntimeException('Der Zahlungs-QR-Code konnte nicht verlässlich in das Rechnungsdokument eingebettet werden. Die Ausgabe wurde abgebrochen.');
 		}
 		return $result;
+	}
+
+	/**
+	 * 0.92.17: Kennzeichnung im Testbetrieb als eigener, roter Absatz – in einer Fußzeile am Ende, im Haupttext vor den
+	 * Abschnittseigenschaften (sectPr) am Ende des Körpers. Teile ohne passende Stelle bleiben unverändert.
+	 */
+	public static function markTestDocumentPart(string $xml): string {
+		$paragraph = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="C00000"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">'
+			. htmlspecialchars(OperatingModeService::DOCUMENT_MARK, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</w:t></w:r></w:p>';
+		if (str_contains($xml, OperatingModeService::DOCUMENT_MARK)) {
+			return $xml;
+		}
+		$footerEnd = strrpos($xml, '</w:ftr>');
+		if ($footerEnd !== false) {
+			return substr($xml, 0, $footerEnd) . $paragraph . substr($xml, $footerEnd);
+		}
+		$bodyEnd = strrpos($xml, '</w:body>');
+		if ($bodyEnd === false) {
+			return $xml;
+		}
+		$section = strrpos(substr($xml, 0, $bodyEnd), '<w:sectPr');
+		// Nur die Abschnittseigenschaften direkt am Ende des Körpers (nicht die eines Absatzes innerhalb von w:pPr).
+		$insertAt = $section !== false && !str_contains(substr($xml, $section, $bodyEnd - $section), '</w:p>') ? $section : $bodyEnd;
+		return substr($xml, 0, $insertAt) . $paragraph . substr($xml, $insertAt);
 	}
 
 	private function docxContainsMedia(string $content, string $expectedMedia): bool {
@@ -2429,10 +2447,12 @@ class DocumentService {
 		$values = [];
 		foreach ($m as $key => $raw) {
 			if (is_scalar($raw) || $raw === null) {
-				$values['{{case.' . $key . '}}'] = $this->formatDocumentScalar((string)($raw ?? ''));
+				// 0.92.21: Codes aus Wertelisten (z. B. HAUSARZT, VORHANDEN, OFFEN) als Klartext statt als interner Schlüssel.
+				$values['{{case.' . $key . '}}'] = $this->formatDocumentScalar($this->documentValueLabel((string)$key, (string)($raw ?? '')));
 			}
 		}
 		$value = static fn (string $key, string $fallback = ''): string => (string)($m[$key] ?? $fallback);
+		$reporter = CaseFieldRules::reporter($m, $branch, fn (string $title, string $category): string => $this->contactAddress($title, $category));
 		$isEstimate = strtoupper($value('order_mode', 'A')) === 'KVA';
 		$kind = (string)($case['caseKind'] ?? CaseKinds::DEATH);
 		$taxableNetFromItems = 0;
@@ -2472,7 +2492,7 @@ class DocumentService {
 			'{{case.cemetery_address}}' => $this->contactAddress($value('cemetery_contact', $value('cemetery')), 'Friedhöfe'),
 			// 0.92.7: Vorschussantrag (Rentenservice) – gefüllt nur über „Formular erzeugen und anhängen“ in der Abmeldung.
 			'{{advance.application_mark}}' => '☐', '{{advance.applicant_name_address}}' => '',
-			'{{case.current_date}}' => date('d.m.Y'), '{{case.recipient_name}}' => $value('recipient_name'), '{{case.recipient_address}}' => $value('recipient_address'),
+			'{{case.current_date}}' => LocalTime::today('d.m.Y'), '{{case.recipient_name}}' => $value('recipient_name'), '{{case.recipient_address}}' => $value('recipient_address'),
 			'{{deceased_name}}' => trim((string)$case['firstName'] . ' ' . (string)$case['lastName']),
 			'{{funeral_event.date}}' => $value('funeral_event_date'), '{{funeral_event.date_iso}}' => $value('funeral_event_date_iso'),
 			'{{funeral_event.time}}' => $value('funeral_event_time'), '{{funeral_event.end_time}}' => $value('funeral_event_end_time'),
@@ -2483,15 +2503,21 @@ class DocumentService {
 			'{{sterberegister_nr}}' => $value('registry_reference'), '{{geburtsregister_hinweis}}' => $value('birth_registry_reference'),
 			'{{ehe_register_hinweis}}' => $value('marriage_registry_reference'), '{{lebenspartnerschaft_register_hinweis}}' => $value('partnership_registry_reference'),
 			'{{nachweise}}' => $value('registry_documents'), '{{pruefvermerk}}' => '',
-			'{{anzeigende_person}}' => trim($value('order_client_first_name') . ' ' . $value('order_client_name')),
-			'{{anzeigende_anschrift}}' => trim(implode(', ', array_filter([$value('order_client_street'), $value('order_client_postal_city'), $value('order_client_country', 'Deutschland')]))),
+			// 0.92.18: Anzeigender aus „Feststellung und Sterbeort“; ohne Wahl wie bisher die Auftraggeberin bzw. der Auftraggeber.
+			'{{anzeigende_person}}' => $reporter['name'],
+			'{{anzeigende_anschrift}}' => $reporter['address'],
+			'{{case.death_reporter}}' => $reporter['name'], '{{case.death_reporter_address}}' => $reporter['address'], '{{case.death_reporter_type_label}}' => $reporter['typeLabel'],
+			// 0.92.18: Nachweis der Geburt und Bezeichnung des Partners je Familienstand
+			'{{case.birth_register}}' => CaseFieldRules::registerNumber($m), '{{case.birth_register_reference}}' => CaseFieldRules::birthRegisterReference($m),
+			'{{case.birth_registration_label}}' => CaseFieldRules::BIRTH_REGISTRATION[CaseFieldRules::birthRegistration($m)], '{{case.partner_label}}' => CaseFieldRules::partnerLabel($m),
 			'{{auftrag_telefon}}' => $value('order_client_phone', $value('order_client_mobile')),
 			'{{order.client_phone}}' => $value('order_client_phone', $value('order_client_mobile')),
 			'{{urkunden_gebuehrenfrei}}' => $value('certificate_free_count', '2'),
 			'{{urkunden_gebuehrenpflichtig}}' => $value('urkunden_gebuehrenpflichtig', '0'),
+			'{{urkunden_international}}' => $value('urkunden_international', '0'), '{{order.urkunden_international}}' => $value('urkunden_international', '0'),
 			'{{order.urkunden_gebuehrenpflichtig}}' => $value('urkunden_gebuehrenpflichtig', '0'),
 			// 0.75.2: Ort der Niederlassung statt ihres internen Schlüssels (vorher „LINDENHOF, 01.10.2026“).
-			'{{ort_datum}}' => trim((trim((string)($branch['city'] ?? '')) ?: $value('branch')) . ', ' . date('d.m.Y'), ', '),
+			'{{ort_datum}}' => trim((trim((string)($branch['city'] ?? '')) ?: $value('branch')) . ', ' . LocalTime::today('d.m.Y'), ', '),
 			'{{order.document_title}}' => self::orderDocumentTitle($kind, $isEstimate),
 			'{{order.confirmation_text}}' => match (true) {
 				$kind === CaseKinds::PRECARE && $isEstimate => 'Dieses Angebot stellt die gewünschten Bestattungsleistungen sowie die zum Erstellungsdatum voraussichtlich anfallenden Kosten dar.',
@@ -2796,6 +2822,83 @@ class DocumentService {
 		$format = ['DD.MM.YYYY' => 'd.m.Y', 'DD.MM.YY' => 'd.m.y', 'YYYY-MM-DD' => 'Y-m-d'][$match[2]];
 		return $this->formatDocumentDate((string)$values[$base], $format);
 	}
+
+	/** @var array<string, array<string, string>> */
+	private array $documentLabelCache = [];
+
+	/** 0.92.21: Empfängername für das Anschriftenfeld; „Herr“ wird im Anschriftenfeld zu „Herrn“. */
+	public static function addressName(string $name, string $salutation, bool $company = false): string {
+		$name = trim($name);
+		$salutation = trim($salutation);
+		if ($name === '' || $company || $salutation === '') {
+			return $name;
+		}
+		$prefix = match (mb_strtolower($salutation)) {
+			'herr', 'herrn' => 'Herrn',
+			'frau' => 'Frau',
+			default => '',
+		};
+		return $prefix !== '' && !str_starts_with($name, $prefix . ' ') ? $prefix . ' ' . $name : $name;
+	}
+
+	/** 0.92.21: Bezug der Rechnung zur Akte. */
+	public static function invoiceSubject(array $case): string {
+		$name = trim((string)($case['firstName'] ?? '') . ' ' . (string)($case['lastName'] ?? ''));
+		if ($name === '') {
+			return '';
+		}
+		$kind = (string)($case['caseKind'] ?? CaseKinds::DEATH);
+		if ($kind === CaseKinds::PRECARE) {
+			return 'Bestattungsvorsorge für ' . $name;
+		}
+		if ($kind !== CaseKinds::DEATH) {
+			return '';
+		}
+		$died = trim((string)($case['dateOfDeath'] ?? $case['masterData']['date_of_death'] ?? ''));
+		$date = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($died, 0, 10));
+		return 'Bestattung von ' . $name . ($date instanceof \DateTimeImmutable ? ', verstorben am ' . $date->format('d.m.Y') : '');
+	}
+
+	/**
+	 * 0.92.21: Anzeigewert eines Stammdatums für Dokumente – Werteliste aus dem Customizing bzw. feste Werte
+	 * (dieselbe Zuordnung wie im Fall-Verlauf, CaseHistoryFormatter). Unbekannte Werte und Freitext bleiben unverändert.
+	 */
+	private function documentValueLabel(string $key, string $value): string {
+		$value = trim($value);
+		if ($value === '' || $key === 'burial_variant_code') {
+			return $value;
+		}
+		if (isset(CaseHistoryFormatter::FIELD_VALUES[$key][$value])) {
+			return CaseHistoryFormatter::FIELD_VALUES[$key][$value];
+		}
+		$list = CaseHistoryFormatter::FIELD_VALUE_LISTS[$key] ?? '';
+		if ($list === '') {
+			return $value;
+		}
+		if (!isset($this->documentLabelCache[$list])) {
+			$labels = [];
+			try {
+				foreach (($this->customizing?->valuesForKey($list) ?? []) as $item) {
+					$labels[(string)$item['value']] = (string)$item['label'];
+				}
+			} catch (\Throwable) {
+				$labels = [];
+			}
+			$this->documentLabelCache[$list] = $labels + (self::DOCUMENT_VALUE_FALLBACKS[$list] ?? []);
+		}
+		$label = $this->documentLabelCache[$list][$value] ?? '';
+		return $label !== '' ? $label : $value;
+	}
+
+	/** Klartext, falls die Werteliste (noch) nicht eingerichtet ist – Werte wie in resources/initial-customizing.json. */
+	private const DOCUMENT_VALUE_FALLBACKS = [
+		'DEATH_CERTIFICATE_STATUS' => ['OFFEN' => 'offen', 'VORHANDEN' => 'vorhanden', 'GEPRUEFT' => 'geprüft'],
+		'REGISTRY_STATUS' => ['OFFEN' => 'offen', 'VORBEREITET' => 'vorbereitet', 'ANGEZEIGT' => 'angezeigt', 'BEURKUNDET' => 'beurkundet'],
+		'TRANSFER_STATUS' => ['OFFEN' => 'offen', 'BEAUFTRAGT' => 'beauftragt', 'DURCHGEFUEHRT' => 'durchgeführt'],
+		'RELEASE_STATUS' => ['OFFEN' => 'offen', 'FREIGEGEBEN' => 'freigegeben', 'GESPERRT' => 'gesperrt'],
+		'GUARDIANSHIP_STATUS' => ['NEIN' => 'Nein', 'JA' => 'Ja', 'UNBEKANNT' => 'unbekannt'],
+		'YES_NO' => ['JA' => 'Ja', 'NEIN' => 'Nein'],
+	];
 
 	private function formatDocumentScalar(string $value): string {
 		return preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($value)) ? $this->formatDocumentDate($value) : $value;

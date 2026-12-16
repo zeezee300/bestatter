@@ -204,7 +204,7 @@ class IncomingInvoiceService {
 			throw new \InvalidArgumentException('Lieferant und Lieferanten-Rechnungsnummer sind erforderlich.');
 		}
 		$invoiceDate = $this->date((string)($input['invoiceDate'] ?? ''), 'Rechnungsdatum');
-		$receivedDate = $this->date((string)($input['receivedDate'] ?? date('Y-m-d')), 'Eingangsdatum');
+		$receivedDate = $this->date((string)($input['receivedDate'] ?? LocalTime::today()), 'Eingangsdatum');
 		$dueDate = trim((string)($input['dueDate'] ?? ''));
 		if ($dueDate !== '') {
 			$dueDate = $this->date($dueDate, 'Fälligkeitsdatum');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Middleware;
 
+use OCA\Bestatter\AppInfo\Application;
 use OCA\Bestatter\Controller\ApiController;
 use OCA\Bestatter\Controller\PaperlessWebhookController;
 use OCA\Bestatter\Exception\BestatterAccessDeniedException;
@@ -36,6 +37,17 @@ class BestatterAccessMiddleware extends Middleware {
 			return;
 		}
 		$this->teamService->requireBestatterMember();
+	}
+
+	/**
+	 * 0.92.21: Jede Antwort nennt die installierte App-Version. Eine vor einem Update geöffnete Seite erkennt daran,
+	 * dass sie veraltet ist, und bittet um Neuladen (src/modules/version-guard.js). Nicht für die öffentliche Webhook-Route.
+	 */
+	public function afterController(Controller $controller, string $methodName, Response $response): Response {
+		if (!is_a($controller, PaperlessWebhookController::class)) {
+			$response->addHeader('X-Bestatter-Version', Application::VERSION);
+		}
+		return $response;
 	}
 
 	public function afterException(Controller $controller, string $methodName, \Exception $exception): Response {

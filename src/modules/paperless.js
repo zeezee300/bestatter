@@ -1,3 +1,4 @@
+import { localDay } from './local-date.js'
 export function createPaperlessModule(ctx) {
 	const { root, state, esc, api, notifySuccess, notifyError } = ctx
 	const base = `${ctx.apiBase}/integrations/paperless`
@@ -62,7 +63,7 @@ export function createPaperlessModule(ctx) {
 	}
 
 	function invoiceFields(item, kind) {
-		const today = new Date().toISOString().slice(0, 10)
+		const today = localDay()
 		const prefix = kind?.name || 'Eingangsrechnung'
 		// 0.90.1: E-Rechnung – Kopf vorbelegt, Positionen auf Wunsch aus der XML (serverseitig neu gebildet)
 		const draft = item.invoiceDraft?.data || null

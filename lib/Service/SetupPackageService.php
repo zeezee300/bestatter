@@ -183,7 +183,7 @@ class SetupPackageService {
 		$content = (string)file_get_contents($tmp);
 		@unlink($tmp);
 		$this->audit->logSystem('SETUP_PACKAGE', 'EXPORTED', ['customer' => trim($customer), 'items' => count($contents), 'types' => $types]);
-		$name = trim($customer) !== '' ? self::fileSafe(trim($customer)) : date('Y-m-d');
+		$name = trim($customer) !== '' ? self::fileSafe(trim($customer)) : LocalTime::today();
 		return ['fileName' => 'Einrichtungspaket-' . $name . '.zip', 'content' => $content, 'contents' => $contents];
 	}
 

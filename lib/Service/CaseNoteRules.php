@@ -220,7 +220,7 @@ final class CaseNoteRules {
 		}
 		try {
 			$date = new \DateTimeImmutable($value);
-			return $date->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i');
+			return $date->setTimezone(LocalTime::zone())->format('d.m.Y H:i');
 		} catch (\Throwable) {
 			return $value;
 		}

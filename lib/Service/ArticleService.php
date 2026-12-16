@@ -150,7 +150,7 @@ class ArticleService {
 					->where($query->expr()->eq('id', $query->createNamedParameter($id)))->executeStatement();
 			}
 			if ($values['salesPriceCents'] !== null) {
-				$currentPrice = $this->priceLists->prices('', $values['priceValidFrom'] ?: date('Y-m-d'))[$id]['cents'] ?? null;
+				$currentPrice = $this->priceLists->prices('', $values['priceValidFrom'] ?: LocalTime::today())[$id]['cents'] ?? null;
 				if ($currentPrice !== $values['salesPriceCents'] && !($currentPrice === null && $values['salesPriceCents'] === 0 && ($values['priceOnEntry'] || $values['articleType'] === 'PAKET'))) {
 					$this->priceLists->setPrice($this->priceLists->standardListId(), $id, $values['salesPriceCents'], $values['priceValidFrom']);
 				}
@@ -226,7 +226,7 @@ class ArticleService {
 		if ($rows !== [] && !array_key_exists('articleNumber', $rows[0])) {
 			throw new \InvalidArgumentException('Die CSV-Datei enthält keine Spalte „Artikelnummer“. Bitte die Datei aus „Leistungskatalog als CSV herunterladen“ als Vorlage verwenden.');
 		}
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 
 		$imported = 0;
 		$deleted = 0;

@@ -31,6 +31,7 @@ class AccountingExportService {
 		private InstallationConfigService $installation,
 		private CaseStorageService $storage,
 		private AuditService $audit,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -75,6 +76,8 @@ class AccountingExportService {
 			$period = $prepared['period'];
 			$label = 'Rechnungen ' . date('d.m.', (int)strtotime($period['from'])) . '-' . date('d.m.Y', (int)strtotime($period['to']));
 			$baseName = 'EXTF_Buchungsstapel_' . str_replace('-', '', $period['from']) . '-' . str_replace('-', '', $period['to']) . '_Rechnungen_' . $number;
+			// 0.92.17: Im Testbetrieb beginnt der Dateiname mit „TEST_“, damit kein Testbeleg in die echte Buchhaltung gerät.
+			$baseName = isset($this->operatingMode) ? $this->operatingMode->exportName($baseName) : $baseName;
 			$rendered = $format->render([
 				'created' => $created, 'origin' => $settings['origin'], 'exportedBy' => $uid, 'consultant' => $settings['consultantNumber'],
 				'client' => $settings['clientNumber'], 'fiscalYearStart' => $period['fiscalYearStart'], 'accountLength' => (int)$settings['accountLength'],
@@ -254,7 +257,7 @@ class AccountingExportService {
 				$candidates[] = $row;
 			}
 			$dates = array_map(static fn (array $row): string => substr((string)$row['created_at'], 0, 10), $candidates);
-			$from = $dates === [] ? (string)($input['from'] ?? date('Y-m-d')) : min($dates);
+			$from = $dates === [] ? (string)($input['from'] ?? LocalTime::today()) : min($dates);
 			$to = $dates === [] ? $from : max($dates);
 			$kind = 'SELECTION';
 		} else {

@@ -450,7 +450,7 @@
     },
     {
       "key": "KORREKTUR",
-      "name": "Storno und Gutschrift",
+      "name": "Stornorechnung und Rechnungskorrektur",
       "category": "Abrechnung",
       "file": "KORREKTUR.docx",
       "template_version": 1,

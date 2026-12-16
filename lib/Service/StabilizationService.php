@@ -39,6 +39,7 @@ class StabilizationService {
 		private ?AssistantResearchService $research = null,
 		private ?ContactsManager $contactsManager = null,
 		private ?AppUpdateService $appUpdates = null,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -89,6 +90,7 @@ class StabilizationService {
 		$checks = [
 			// 0.87.0: Paket statt Quellcode-Ordner (vendor/)
 			$this->check('php_dependencies', 'PHP-Abhängigkeiten', $dependencies['status'], $dependencies['message'], $dependencies['hint'], $dependencies['missing']),
+			$this->operatingModeCheck(),
 			$this->installationCheck(),
 			$this->databaseCheck(),
 			$this->roleGroupsCheck(),
@@ -267,6 +269,31 @@ class StabilizationService {
 			['view' => 'administration', 'tab' => 'system', 'label' => 'Systemprüfung öffnen']);
 	}
 
+	/**
+	 * 0.92.17: Betriebsmodus. Testbetrieb einer gesperrten Testinstanz ist in Ordnung; eine nicht gesperrte Installation im
+	 * Testbetrieb erinnert an den Produktivstart (E-Mails werden umgeleitet, Dokumente gekennzeichnet).
+	 */
+	private function operatingModeCheck(): array {
+		$action = ['view' => 'administration', 'tab' => 'system', 'label' => 'Betriebsmodus öffnen'];
+		if (!isset($this->operatingMode)) {
+			return $this->check('operating_mode', 'Betriebsmodus', 'OK', 'Produktivbetrieb.');
+		}
+		$status = $this->operatingMode->status();
+		if (!$status['test']) {
+			return $this->check('operating_mode', 'Betriebsmodus', 'OK', 'Produktivbetrieb: E-Mails gehen an die eingegebenen Empfänger.', '', $status['changedAt'] !== '' ? ['Produktivstart: ' . $status['changedAt']] : [], $action);
+		}
+		$details = [
+			'E-Mails: nur an die eigene Adresse der angemeldeten Person (Betreff mit „[TEST]“)',
+			'Dokumente: ' . ($status['markDocuments'] ? 'mit Kennzeichnung „Testumgebung – Musterdokument“' : 'ohne Kennzeichnung'),
+			'DATEV-Export: Dateiname beginnt mit „TEST_“',
+			'KI-Dienste: ' . ($status['aiAllowed'] ? 'vom Serverbetreiber freigegeben' : 'ausgeschaltet (config.php: ' . OperatingModeService::AI_SYSTEM_KEY . ')'),
+		];
+		if ($status['locked']) {
+			return $this->check('operating_mode', 'Betriebsmodus', 'OK', 'Testbetrieb (Testinstanz, festgelegt): Es gehen keine Daten an externe Stellen.', '', $details, $action);
+		}
+		return $this->check('operating_mode', 'Betriebsmodus', 'WARN', 'Testbetrieb: Es gehen keine E-Mails an externe Stellen, Dokumente tragen eine Testkennzeichnung.', 'Vor der Arbeit mit echten Daten unter Administration → „Systemprüfung“ → „Betriebsmodus“ den Produktivstart ausführen.', $details, $action);
+	}
+
 	/** 0.92.16 (OP-084): neue App-Version verfügbar? Nur lesend (Ergebnis des täglichen Hintergrundjobs). */
 	private function appUpdateCheck(): array {
 		if ($this->appUpdates === null) {
@@ -319,7 +346,7 @@ class StabilizationService {
 		$level = $lastRun === '' || $age > 24 * 60 * 60 ? 'WARN' : ($status === 'ERROR' ? 'ERROR' : ($status === 'WARN' ? 'WARN' : 'OK'));
 		$message = $lastRun === '' ? 'Der Bestatter-Wartungsjob wurde seit der Installation noch nicht ausgeführt.' : 'Letzter automatischer Prüflauf: ' . $lastRun . ' (' . $status . ').';
 		return $this->check('scheduled_maintenance', 'Regelmäßige Wartung', $level, $message,
-			$level === 'OK' ? 'Der Job führt ausschließlich nicht-destruktive Integritäts- und Betriebsprüfungen aus.' : 'Nextcloud auf Cron-Betrieb stellen und prüfen, ob der Cron-Container cron.php regelmäßig ausführt.',
+			$level === 'OK' ? 'Der Job prüft Integrität und Betrieb; gelöscht werden nur liegengebliebene Sprachaufnahmen und Vorschau-Hilfsdateien im Papierkorb, nie Fallakten.' : 'Nextcloud auf Cron-Betrieb stellen und prüfen, ob der Cron-Container cron.php regelmäßig ausführt.',
 			// $summary-Werte sind int (Kennzahlen), string (z.B. auditIntegrity-Status) oder
 			// null (Kennzahl beim letzten Lauf nicht ermittelbar) - daher kein int-Type-Hint.
 			array_map(static fn (string $key, mixed $value): string => $key . ': ' . ($value === null ? 'nicht ermittelbar' : (string)$value), array_keys($summary), array_values($summary)),
@@ -446,7 +473,7 @@ class StabilizationService {
 		$lastLabel = $last === null ? 'noch keine ZUGFeRD-Rechnung mit PDF erzeugt'
 			: (!$last['embedded'] ? 'XML nicht eingebettet' . ($last['embedError'] ? ' (' . mb_substr((string)$last['embedError'], 0, 160) . ')' : '')
 			: ($last['pdfa'] !== null ? 'PDF/A-' . $last['pdfa'] . ' mit eingebetteter factur-x.xml' : 'eingebettet, aber ohne PDF/A (Konverter liefert kein PDF/A)'))
-			. ' – ' . date('d.m.Y H:i', (int)strtotime((string)$last['at']));
+			. ' – ' . LocalTime::format('d.m.Y H:i', (int)strtotime((string)$last['at']));
 		$pdfaMissing = $last !== null && (!$last['embedded'] || $last['pdfa'] === null);
 		$level = $pdfaMissing ? ($required ? 'ERROR' : 'WARN') : ($required && !$status['available'] ? 'ERROR' : 'OK');
 		$message = $status['available']

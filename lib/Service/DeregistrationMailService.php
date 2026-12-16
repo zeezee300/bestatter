@@ -62,7 +62,7 @@ class DeregistrationMailService {
 				'fileId' => $item['fileId'], 'title' => $item['title'], 'fileName' => $item['fileName'], 'size' => $item['size'],
 			], $attachments),
 			'attachmentsFingerprint' => $this->fingerprint($attachments),
-			'sender' => $availability['sender'], 'replyTo' => $availability['replyTo'],
+			'sender' => $availability['sender'], 'replyTo' => $availability['replyTo'], 'testMode' => (bool)($availability['testMode'] ?? false), 'testRedirect' => (string)($availability['testRedirect'] ?? ''),
 			'enabled' => $availability['enabled'] && $attachments !== [], 'reason' => $availability['enabled'] && $attachments === [] ? 'Es ist keine gültige Anlage ausgewählt.' : $availability['reason'],
 		];
 	}
@@ -133,6 +133,8 @@ class DeregistrationMailService {
 		if ($prior !== null && mb_strlen($reason) < 5) {
 			throw new \InvalidArgumentException('Für einen weiteren Versand an dieselbe Adresse ist eine Begründung erforderlich. Prüfen Sie zuerst den Postausgang.');
 		}
+		// 0.92.17: Testbetrieb – an die eigene Adresse umleiten (dieselbe Regel wie der PDF-Versand).
+		$route = $this->businessMail->route($recipient, $subject, $body, $availability['replyTo']);
 		$dedupeKey = hash('sha256', implode('|', [(int)$case['id'], $recordId, $recipient, $prior === null ? 'FIRST' : $key]));
 		$now = date('c');
 		$q = $this->db->getQueryBuilder();
@@ -164,12 +166,12 @@ class DeregistrationMailService {
 			$displayName = trim((string)($this->users->getUser()?->getDisplayName() ?? ''));
 			$displayName = mb_substr(trim(preg_replace('/[\r\n]+/', ' ', $displayName)), 0, 120);
 			$message->setFrom([$availability['sender'] => $displayName !== '' ? $displayName . ' via Bestatter' : 'Bestatter']);
-			if ($availability['replyTo'] !== '') {
-				$message->setReplyTo([$availability['replyTo'] => $displayName ?: $availability['replyTo']]);
+			if ($route['replyTo'] !== '') {
+				$message->setReplyTo([$route['replyTo'] => $displayName ?: $route['replyTo']]);
 			}
-			$message->setTo([$recipient]);
-			$message->setSubject($subject);
-			$message->setPlainBody($body);
+			$message->setTo([$route['to']]);
+			$message->setSubject($route['subject']);
+			$message->setPlainBody($route['body']);
 			foreach ($attachments as $attachment) {
 				$message->attach($this->mailer->createAttachment($attachment['content'], $attachment['fileName'], $attachment['mimeType']));
 			}
@@ -181,7 +183,9 @@ class DeregistrationMailService {
 			try {
 				$this->deregistrations->transition($recordId, 'VERSENDET', [
 					'sentAt' => $now,
-					'evidenceNote' => 'Automatisch dokumentiert: Versand per E-Mail über die Bestatter-App an ' . $recipient . '.',
+					'evidenceNote' => $route['redirected']
+						? 'Testbetrieb: E-Mail an ' . $recipient . ' wurde an die eigene Adresse ' . $route['to'] . ' umgeleitet.'
+						: 'Automatisch dokumentiert: Versand per E-Mail über die Bestatter-App an ' . $recipient . '.',
 				]);
 			} catch (\Throwable $transitionError) {
 				// Die Mail wurde bereits erfolgreich verschickt; ein fehlgeschlagener Statuswechsel darf das
@@ -193,10 +197,10 @@ class DeregistrationMailService {
 				}
 			}
 			try {
-				$this->audit->log((int)$case['id'], 'DEREGISTRATION_MAIL', $id, 'SMTP_ACCEPTED', null, ['recordId' => $recordId, 'recipient' => $recipient, 'attachmentsFingerprint' => $fingerprint, 'replyTo' => $availability['replyTo']]);
+				$this->audit->log((int)$case['id'], 'DEREGISTRATION_MAIL', $id, 'SMTP_ACCEPTED', null, ['recordId' => $recordId, 'recipient' => $recipient, 'attachmentsFingerprint' => $fingerprint, 'replyTo' => $route['replyTo']] + ($route['redirected'] ? ['testRedirect' => $route['to']] : []));
 			} catch (\Throwable) { /* Outbox bleibt maßgeblich, falls die Aktivitätsprotokollierung fehlschlägt */
 			}
-			return ['id' => $id, 'status' => 'ACCEPTED', 'idempotent' => false];
+			return ['id' => $id, 'status' => 'ACCEPTED', 'idempotent' => false, 'testRedirect' => $route['redirected'] ? $route['to'] : ''];
 		} catch (\Throwable $error) {
 			try {
 				$this->setStatus($id, 'UNCERTAIN');

@@ -43,6 +43,12 @@ class DocumentKindService {
 			if (isset($existing[strtoupper((string)$kind['key'])])) {
 				continue;
 			}
+			// 0.92.19: Hat die Installation schon eine eigene Art gleichen Namens (z. B. selbst angelegter „Personalausweis“),
+			// wird die mitgelieferte nicht zusätzlich angelegt – Namen bleiben eindeutig.
+			$bundledName = mb_strtolower(trim((string)($kind['name'] ?? '')));
+			if ($bundledName !== '' && in_array($bundledName, array_map(static fn (array $row): string => mb_strtolower(trim((string)$row['name'])), $existing), true)) {
+				continue;
+			}
 			// Ein umbenannter oder entfernter Standardordner darf das Anlegen nicht verhindern: dann Standardablage.
 			if (!in_array(strtoupper((string)($kind['folderKey'] ?? '')), $folderKeys, true)) {
 				$kind['folderKey'] = $this->uploadFolderKey();

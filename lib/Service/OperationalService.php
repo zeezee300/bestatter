@@ -293,7 +293,7 @@ class OperationalService {
 	private function validDate(string $date): string {
 		$date = trim($date);
 		if ($date === '') {
-			return date('Y-m-d');
+			return LocalTime::today();
 		}
 		$parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
 		if ($parsed === false || $parsed->format('Y-m-d') !== $date) {

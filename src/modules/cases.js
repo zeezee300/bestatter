@@ -1,6 +1,9 @@
 import { burialGuidance } from './burial-guidance.js'
 import { createCaseCreateModule } from './case-create.js'
+import { createCaseAtAGlance } from './case-at-a-glance.js'
+import { REPORTER_CONTACT_CATEGORIES, birthFieldVisible, familyPresentation, registerNumberDisplay, registerWarnings, reporterGroupVisible } from './case-fields.js'
 import { CASE_KIND_LABELS, CASE_KIND_PLURALS, DEFAULT_ORDER_TYPES, PRECARE_LABELS, caseKindOf, caseDisplayName, masterSectionsFor, normalizeCaseKind, orderTypeLabel } from './case-kinds.js'
+import { localDay, recordDay } from './local-date.js'
 
 export function createCasesModule(ctx) {
 	const { state, sections, labels, listMap, fixedOptions } = ctx
@@ -17,6 +20,7 @@ export function createCasesModule(ctx) {
 	const render = (...args) => ctx.render(...args)
 	const notifyError = (...args) => ctx.notifyError(...args)
 	let searchRequest = 0
+	const glance = createCaseAtAGlance(ctx) // 0.92.18: Fall auf einen Blick, Aufgaben in Kurzform
 	const caseCreate = createCaseCreateModule(ctx) // 0.92.13: Anlage-Dialog mit Dokument und Vorlage (Sterbefall, Auftrag, Vorsorge)
 	const familyFields = ['spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'spouse_date_of_death', 'spouse_death_place', 'marriage_date', 'marriage_place', 'partnership_date', 'divorce_date']
 
@@ -42,25 +46,69 @@ export function createCasesModule(ctx) {
 	}
 
 	function listOptions(key, value) {
-		const list = state.customizing.find((entry) => entry.key === key)
-		return (list?.items || []).map((item) => `<option value="${esc(item.value)}" ${String(item.value) === String(value) ? 'selected' : ''}>${esc(item.label)}</option>`).join('')
+		const list = state.customizing.find((entry) => entry.key === key), items = list?.items || []
+		// 0.92.18: ein gespeicherter Wert, den die Werteliste nicht mehr enthält, bleibt sichtbar und wird beim Speichern nicht geleert
+		const unlisted = value && !items.some((item) => String(item.value) === String(value)) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
+		return unlisted + items.map((item) => `<option value="${esc(item.value)}" ${String(item.value) === String(value) ? 'selected' : ''}>${esc(item.label)}</option>`).join('')
+	}
+
+	/**
+	 * 0.92.21: Grabarten passend zur Bestattungsart – bei Erdbestattung ohne reine Urnengrabarten, bei Feuer- und Seebestattung
+	 * die Urnengrabarten zuerst (eine Urne kann auch in ein vorhandenes Familien- oder Einzelgrab). Ein gespeicherter Wert bleibt sichtbar.
+	 */
+	function graveTypeOptions(listKey, value, data) {
+		const items = state.customizing.find((entry) => entry.key === listKey)?.items || []
+		const code = String(data?.burial_variant_code || '').toUpperCase()
+		const type = String(data?.funeral_type || '').toLowerCase()
+		const earth = code.startsWith('EARTH') || (!code && /erd/.test(type))
+		const cremation = code && !code.startsWith('EARTH')
+		const urnOnly = (item) => /urne/i.test(`${item.value} ${item.label}`)
+		const option = (item) => `<option value="${esc(item.value)}" ${String(item.value) === String(value) ? 'selected' : ''}>${esc(item.label)}</option>`
+		const unlisted = value && !items.some((item) => String(item.value) === String(value)) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
+		if (earth) return unlisted + items.filter((item) => !urnOnly(item) || String(item.value) === String(value)).map(option).join('')
+		if (cremation) return `${unlisted}<optgroup label="Urnengräber">${items.filter(urnOnly).map(option).join('')}</optgroup><optgroup label="Weitere Grabarten (z. B. vorhandenes Familiengrab)">${items.filter((item) => !urnOnly(item)).map(option).join('')}</optgroup>`
+		return unlisted + items.map(option).join('')
 	}
 
 	function contactsByCategory(category) {
-		return (state.records.contact || []).filter((contact) => {
+		// 0.92.21: Mitarbeitende der Bestatter-Gruppe (source „nextcloud-group“, Kategorie „Bestatter“) sind keine Bestattungsunternehmen
+		return (state.records.contact || []).filter((contact) => contact.data?.source !== 'nextcloud-group').filter((contact) => {
 			const categories = contact.data?.categories || contact.data?.category || ''
 			return String(categories).split(/[,;]/).map((item) => item.trim()).includes(category)
 		})
 	}
 
+	let labelOverrides = {} // 0.92.18: Beschriftung je Familienstand, nur während masterDataForm()
+	const labelOf = (key) => labelOverrides[key] || labels[key] || key
+
+	/** 0.92.21: Herkunft der Frist der Sterbefallanzeige unter dem Feld. */
+	function deadlineHint(key, data) {
+		if (key !== 'registry_due_date' || !data?.registry_due_date) return ''
+		return String(data.registry_due_date_auto || '') === '1'
+			? '<small class="bp-field-hint">Berechnet: 3. Werktag nach dem Tod (§ 28 PStG, ohne Sa/So/Feiertage). Bei Bedarf überschreiben.</small>'
+			: '<small class="bp-field-hint">Von Hand eingetragen.</small>'
+	}
+
+	/** 0.92.21: „JJJJ-MM-TT“ unverändert, „T.M.JJJJ“ umgewandelt, sonst leer. */
+	function isoDateValue(value) {
+		const text = String(value ?? '').trim()
+		if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+		const match = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/)
+		if (!match) return ''
+		const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])]
+		const date = new Date(year, month - 1, day)
+		if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return ''
+		return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+	}
+
 	function fieldType(key) {
-		if (key === 'pickup_time') return 'datetime-local'
+		if (['pickup_time', 'police_reported_at'].includes(key)) return 'datetime-local'
 		if (['body_height_cm', 'body_weight_kg'].includes(key)) return 'number'
 		if (key === 'newborn_lifetime_hours') return 'number'
 		if (['time_of_death'].includes(key)) return 'time'
 		if (['death_time_from', 'death_time_to'].includes(key)) return 'datetime-local'
 		if (/email$/.test(key)) return 'email'
-		if (/date$|^date_|_date$|closed_at/.test(key)) return 'date'
+		if (/date$|^date_|_date$|_date_of_|closed_at/.test(key)) return 'date' // 0.92.21: auch spouse_date_of_birth/-death
 		return 'text'
 	}
 
@@ -102,11 +150,16 @@ export function createCasesModule(ctx) {
 			const options = state.branches.filter((entry) => entry.active).map((entry) => `<option value="${esc(entry.key)}" ${entry.key === value ? 'selected' : ''}>${esc(entry.name)}</option>`).join('')
 			return `<label data-field="${key}"><span>${esc(labels[key])}</span><select class="bp-field" name="${key}"><option value=""></option>${options}</select></label>`
 		}
+		if (key === 'birth_registration' && value === '') value = 'INLAND'
+		if (key === 'death_reporter_type' && value === '') value = 'BESTATTER'
 		if (fixedOptions[key]) {
-			return `<label data-field="${key}"><span>${esc(labels[key] || key)}</span><select class="bp-field" name="${key}">${fixedOptions[key].map(([option, label]) => `<option value="${option}" ${option === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}">${fixedOptions[key].map(([option, label]) => `<option value="${option}" ${option === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
+		}
+		if (key === 'grave_type' && listMap[key]) {
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}"><option value=""></option>${graveTypeOptions(listMap[key], value, data)}</select></label>`
 		}
 		if (listMap[key]) {
-			return `<label data-field="${key}"><span>${esc(labels[key] || key)}</span><select class="bp-field" name="${key}"><option value=""></option>${listOptions(listMap[key], value)}</select></label>`
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}"><option value=""></option>${listOptions(listMap[key], value)}</select></label>`
 		}
 		if (key === 'responsible_employee') {
 			const known = (state.team.members || []).some((member) => member.uid === value)
@@ -115,20 +168,43 @@ export function createCasesModule(ctx) {
 			return `<label data-field="${key}"><span>${esc(labels[key])}</span><select class="bp-field" name="${key}" ${locked ? 'disabled' : ''}><option value="" ${!value ? 'selected' : ''}>Nicht zugeordnet</option>${legacy}${assigneeOptions(value)}</select>${locked ? `<input type="hidden" name="${key}" value="${esc(value)}">` : ''}</label>`
 		}
 		// 0.92.15: Krematorium wie Friedhof aus den Nextcloud-Kontakten (Kategorie „Krematorien“), z. B. für den Antrag auf Feuerbestattung.
-		if (['birth_registry_office', 'registry_office', 'guardian_contact', 'cemetery_contact', 'crematorium_contact'].includes(key)) {
-			const category = ['birth_registry_office', 'registry_office'].includes(key) ? 'Standesämter' : key === 'cemetery_contact' ? 'Friedhöfe' : key === 'crematorium_contact' ? 'Krematorien' : 'Betreuer'
-			const contacts = contactsByCategory(category)
+		if (['birth_registry_office', 'registry_office', 'guardian_contact', 'cemetery_contact', 'crematorium_contact'].includes(key) || key in REPORTER_CONTACT_CATEGORIES) {
+			// 0.92.18: Anzeigender – Bestatter, Polizeidienststelle oder beliebiger Kontakt (Kategorie leer = alle Kontakte)
+			const category = key in REPORTER_CONTACT_CATEGORIES ? REPORTER_CONTACT_CATEGORIES[key] : ['birth_registry_office', 'registry_office'].includes(key) ? 'Standesämter' : key === 'cemetery_contact' ? 'Friedhöfe' : key === 'crematorium_contact' ? 'Krematorien' : 'Betreuer'
+			const contacts = category ? contactsByCategory(category) : (state.records.contact || []).filter((contact) => contact.data?.source !== 'nextcloud-group')
 			const options = contacts.map((item) => `<option value="${esc(item.title)}" ${item.title === value ? 'selected' : ''}>${esc(item.title)}</option>`).join('')
 			// 0.71.0: Freitext aus Schnellerfassung/Assistent (kein Adressbuch-Eintrag) sichtbar halten statt beim nächsten Speichern zu verlieren.
 			const unmatched = value && !contacts.some((item) => item.title === value) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht im Adressbuch – bitte zuordnen oder „Neu“)</option>` : ''
-			return `<label data-field="${key}"><span>${esc(labels[key])}</span><div class="bp-contact-field"><select class="bp-field" name="${key}"><option value=""></option>${unmatched}${options}</select><button type="button" class="bp-secondary bp-add-contact" data-contact-category="${category}" data-contact-target="${key}">Neu</button></div></label>`
+			const empty = key === 'death_reporter_undertaker' ? `Eigener Betrieb${ownBranchName() ? ` (${esc(ownBranchName())})` : ''}` : ''
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><div class="bp-contact-field"><select class="bp-field" name="${key}"><option value="">${empty}</option>${unmatched}${options}</select><button type="button" class="bp-secondary bp-add-contact" data-contact-category="${category || 'Anzeigende'}" data-contact-target="${key}">Neu</button></div></label>`
 		}
 		const required = key === 'last_name' || (key === 'first_name' && caseKindOf(state.currentCase) !== 'AUFTRAG') // 0.92.10: Pflichtfelder sichtbar (wie masterNamesMissing)
-		return `<label data-field="${key}"><span>${esc(labels[key] || key)}${required ? '<abbr class="bp-required" title="Pflichtfeld" aria-hidden="true">*</abbr>' : ''}</span><input class="bp-field" name="${key}" type="${fieldType(key)}" ${required ? 'aria-required="true"' : ''} ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}"></label>`
+		// 0.92.21: Datumsfelder: „04.05.2019“ aus Altdaten oder Schnellerfassung ins Datumsformat übernehmen; nicht lesbarer Freitext
+		// (z. B. „ca. 1990“) bleibt als Textfeld erhalten, statt beim nächsten Speichern verloren zu gehen.
+		let inputType = fieldType(key)
+		if (inputType === 'date' && value !== '') {
+			const iso = isoDateValue(value)
+			if (iso) value = iso
+			else inputType = 'text'
+		}
+		return `<label data-field="${key}"><span>${esc(labelOf(key))}${required ? '<abbr class="bp-required" title="Pflichtfeld" aria-hidden="true">*</abbr>' : ''}</span><input class="bp-field" name="${key}" type="${inputType}" ${required ? 'aria-required="true"' : ''} ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}">${deadlineHint(key, data)}</label>`
 	}
 
 	if (labels) Object.assign(labels, PRECARE_LABELS)
 	const orderTypes = () => state.orderTypes?.types?.length ? state.orderTypes.types : DEFAULT_ORDER_TYPES
+
+	function ownBranchName() {
+		const key = state.currentCase?.masterData?.branch || state.currentCase?.branch || ''
+		return (state.branches || []).find((entry) => entry.key === key)?.name || ''
+	}
+
+	/** 0.92.18: Geburtsregisternummer als „G 1234/1958“ und Prüfhinweise unter der Gruppe „Geburt“. */
+	function birthRegisterNote(data) {
+		const display = registerNumberDisplay(data)
+		const warnings = registerWarnings(data)
+		if (!display && !warnings.length) return ''
+		return `<p class="bp-section-help bp-register-number">${display ? `Geburtsregisternummer: <b>${esc(display)}</b>` : ''}${warnings.map((warning) => `<span class="bp-warning-text"> ${esc(warning)}</span>`).join('')}</p>`
+	}
 
 	function masterDataForm(data) {
 		// 0.89.7: Bereiche je Vorgangsart (Auftrag: Kunde bzw. verstorbene Person, Vorsorge: Person und Wünsche)
@@ -138,18 +214,23 @@ export function createCasesModule(ctx) {
 		const exact = String(data.death_time_mode || 'EXAKT').toUpperCase()
 		const hasGuardian = String(data.guardianship_status || 'NEIN').toUpperCase() === 'JA'
 		const family = familyState(data)
+		const familyView = familyPresentation(data) // 0.92.18: Überschriften und Beschriftungen je Familienstand
+		labelOverrides = familyView.labels
 		const content = groups.map(([title, keys]) => {
 			if (title === 'Betreuerkontakt' && !hasGuardian) return ''
 			if (['Ehepartner/in', 'Ehe / Lebenspartnerschaft'].includes(title) && !family.showDetails) return ''
+			if (!reporterGroupVisible(title, data)) return ''
 			const help = title === 'Todeszeitpunkt' ? '<p class="bp-section-help">Entweder exaktes Sterbedatum und Sterbezeit erfassen oder einen Zeitraum von/bis angeben.</p>' : ''
-			const fields = keys.filter((key) => !['found_at', 'place_found'].includes(key)).filter((key) => {
+			const fields = keys.filter((key) => !['found_at', 'place_found'].includes(key)).filter((key) => birthFieldVisible(key, data) && (!['Ehepartner/in', 'Ehe / Lebenspartnerschaft'].includes(title) || familyView.visible(key))).filter((key) => {
 				if (state.masterTab !== 'Sterbedaten') return true
 				if (['date_of_death', 'time_of_death'].includes(key)) return exact === 'EXAKT'
 				if (['death_time_from', 'death_time_to'].includes(key)) return exact === 'ZEITRAUM'
 				return true
 			}).map((key) => field(key, data)).join('')
-			return `<section class="bp-field-section"><h3>${esc(title)}</h3>${help}<div class="bp-form-grid">${fields}</div></section>`
+			const heading = title === 'Ehepartner/in' ? familyView.spouseTitle : title === 'Ehe / Lebenspartnerschaft' ? familyView.unionTitle : title.replace(/^Anzeigender: /, 'Anzeigender – ')
+			return `<section class="bp-field-section"><h3>${esc(heading)}</h3>${help}<div class="bp-form-grid">${fields}</div>${title === 'Geburt' ? birthRegisterNote(data) : ''}</section>`
 		}).join('')
+		labelOverrides = {}
 		const kindHint = caseKindOf(state.currentCase) === 'AUFTRAG' && sectionSet.Kunde ? '<p class="bp-section-help">Anschrift, Firma, USt-IdNr. und Rechnungsempfänger erfassen Sie im Reiter „Auftrag / KVA“.</p>' : caseKindOf(state.currentCase) === 'VORSORGE' && state.masterTab === 'Wünsche' ? '<p class="bp-section-help">Die Wünsche gehen beim Einlösen der Vorsorge in die gleichnamigen Felder des Sterbefalls über. Vertrauenspersonen erfassen Sie unter „Kontakte“.</p>' : ''
 		const guidance = `${caseCreate.summaryBanner()}${kindHint}${family.messages.length ? `<div class="bp-family-guidance" role="status">${family.messages.map((message) => `<p>${esc(message)}</p>`).join('')}</div>` : ''}`
 		return `<div class="bp-subtabs bp-master-subtabs">${Object.keys(sectionSet).map((name) => `<button class="${state.masterTab === name ? 'active' : ''}" data-master-tab="${esc(name)}">${esc(name)}</button>`).join('')}</div><form id="case-form" class="bp-master-form bp-case-form">${guidance}${content}<div class="bp-save-state bp-save-mirrored" id="case-save-state">Änderungen werden automatisch gespeichert.</div></form>`
@@ -283,22 +364,22 @@ export function createCasesModule(ctx) {
 	}
 
 	function dashboardView() {
-		const today = new Date().toISOString().slice(0, 10)
+		const today = localDay()
 		const tasks = state.records.task || []
 		const events = state.records.schedule || []
 		const openTasks = tasks.filter((item) => item.status !== 'ERLEDIGT')
-		const day = state.dashboardDate || today
+		const day = state.dashboardDate && state.dashboardDateChosenOn === today ? state.dashboardDate : today // 0.92.21: gewählter Tag gilt nur am selben Tag
 		const month = new Date(`${day}T12:00:00`)
 		const first = new Date(month.getFullYear(), month.getMonth(), 1)
 		const offset = (first.getDay() + 6) % 7
 		const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
 		const cells = Array.from({ length: offset }, () => '<i></i>')
 		for (let date = 1; date <= days; date++) {
-			const key = new Date(month.getFullYear(), month.getMonth(), date, 12).toISOString().slice(0, 10)
-			const count = openTasks.filter((item) => String(item.date || '').slice(0, 10) === key).length + events.filter((item) => String(item.date || '').slice(0, 10) === key).length
+			const key = localDay(new Date(month.getFullYear(), month.getMonth(), date, 12))
+			const count = openTasks.filter((item) => recordDay(item.date) === key).length + events.filter((item) => recordDay(item.date) === key).length
 			cells.push(`<button class="bp-cal-day ${key === day ? 'selected' : ''} ${key === today ? 'today' : ''}" data-calendar-date="${key}">${date}${count ? `<b>${count}</b>` : ''}</button>`)
 		}
-		const selected = [...openTasks.map((item) => ({ ...item, kind: 'Aufgabe' })), ...events.map((item) => ({ ...item, kind: 'Termin' }))].filter((item) => String(item.date || '').slice(0, 10) === day)
+		const selected = [...openTasks.map((item) => ({ ...item, kind: 'Aufgabe' })), ...events.map((item) => ({ ...item, kind: 'Termin' }))].filter((item) => recordDay(item.date) === day)
 		const personal = state.personalDay || { counts: {}, tasksToday: [], overdueTasks: [], schedulesToday: [], nextTasks: [] }
 		const workload = (personal.nextTasks?.length ? personal.nextTasks : openTasks).slice().sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999'))).slice(0, 20)
 		const rows = workload.length ? workload.map((item) => `<button type="button" class="bp-work-item" data-dashboard-record-type="task" data-dashboard-record-id="${Number(item.id)}" aria-label="Aufgabe ${esc(item.title)} bearbeiten"><span></span><div><b>${recordCaseNumber(item) ? `<span class="bp-case-number">Fall ${esc(recordCaseNumber(item))}</span>` : ''}${esc(item.title)}</b><small>${esc(item.data?.description || 'Keine Beschreibung hinterlegt.')}</small><div class="bp-dashboard-record-meta"><em>F\u00e4llig: ${esc(formatRecordDate(item.date))}</em><em>Zust\u00e4ndig: ${esc(item.assigneeName || item.data?.assigneeName || item.assigneeUid || item.data?.assigneeUid || 'nicht festgelegt')}</em><span class="bp-record-badges">${recordBadges(item, 'task')}</span></div></div></button>`).join('') : '<p class="bp-empty">Keine offenen Aufgaben.</p>'
@@ -330,7 +411,7 @@ export function createCasesModule(ctx) {
 			? `<aside class="bp-compliance-note"><b>Status-Hinweis</b><p>Fallstatus und Auftragsstatus stimmen aktuell nicht überein (gespeicherter Auftragsstatus „${esc(protection.storedOrderStatus || '')}“, ermittelt „${esc(protection.effectiveOrderStatus || '')}“). Beim nächsten Öffnen des Reiters „Auftrag“ wird der Auftragsstatus automatisch nachgezogen; bitte bei Bedarf dort kurz prüfen.</p></aside>`
 			: ''
 		// 0.89.7: Herkunft (Vorsorge/Auftrag), passende Vorsorge, Vorsorgestand bzw. „Als Sterbefall weiterführen“
-		return `${ctx.caseKindOverview ? ctx.caseKindOverview() : ''}${ctx.caseNotesPinnedAside ? ctx.caseNotesPinnedAside() : ''}${guidance}${statusWarning}${ctx.processOverviewCard ? ctx.processOverviewCard() : ''}${completenessSection}<section class="bp-case-summary"><article><p class="bp-eyebrow">Auftrag / KVA</p><h3>${esc(data.order_status || 'Noch nicht angelegt')}</h3><button class="bp-primary" data-case-tab="order">Auftrag öffnen</button></article><article><p class="bp-eyebrow">Aufgaben</p><h3>${(state.records.task || []).filter((record) => record.caseId === item.id && record.status !== 'ERLEDIGT').length} offen</h3><button class="bp-secondary" data-case-tab="task">Aufgaben öffnen</button></article>${ctx.caseNotesSummaryCard ? ctx.caseNotesSummaryCard() : ''}</section>${caseKindOf(item) === 'STERBEFALL' ? sideOrdersPanel() : ''}`
+		return `${caseKindOf(item) === 'STERBEFALL' ? glance.caseAtAGlance() : ''}${ctx.caseKindOverview ? ctx.caseKindOverview() : ''}${ctx.caseNotesPinnedAside ? ctx.caseNotesPinnedAside() : ''}${guidance}${statusWarning}${ctx.processOverviewCard ? ctx.processOverviewCard() : ''}${completenessSection}<section class="bp-case-summary"><article><p class="bp-eyebrow">Auftrag / KVA</p><h3>${esc(data.order_status || 'Noch nicht angelegt')}</h3><button class="bp-primary" data-case-tab="order">Auftrag öffnen</button></article>${glance.caseTasksCard()}${ctx.caseNotesSummaryCard ? ctx.caseNotesSummaryCard() : ''}</section>${caseKindOf(item) === 'STERBEFALL' ? sideOrdersPanel() : ''}`
 	}
 
 	function sideOrdersPanel() {

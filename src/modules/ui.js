@@ -16,13 +16,16 @@ export function createUi(root, esc) {
 	const dialogRegion = portal.querySelector('.bp-dialog-region')
 	const loading = portal.querySelector('.bp-global-loading')
 
-	function notify(message, type = 'success', timeout = type === 'error' ? 9000 : 4500) {
+	// 0.92.21: optional mit Aktionsknopf, z. B. { actionLabel: 'Rückgängig', onAction: () => … }
+	function notify(message, type = 'success', timeout = type === 'error' ? 9000 : 4500, options = {}) {
 		const toast = document.createElement('div')
 		toast.className = `bp-toast bp-toast-${type}`
 		toast.setAttribute('role', type === 'error' ? 'alert' : 'status')
-		toast.innerHTML = `<span>${esc(message)}</span><button type="button" aria-label="Meldung schließen">×</button>`
+		const action = options?.actionLabel && typeof options.onAction === 'function' ? `<button type="button" class="bp-toast-action">${esc(options.actionLabel)}</button>` : ''
+		toast.innerHTML = `<span>${esc(message)}</span>${action}<button type="button" class="bp-toast-close" aria-label="Meldung schließen">×</button>`
 		const close = () => { toast.classList.add('leaving'); setTimeout(() => toast.remove(), 180) }
-		toast.querySelector('button').addEventListener('click', close)
+		toast.querySelector('.bp-toast-close').addEventListener('click', close)
+		toast.querySelector('.bp-toast-action')?.addEventListener('click', () => { close(); options.onAction() })
 		toastRegion.append(toast)
 		while (toastRegion.children.length > 4) toastRegion.firstElementChild?.remove()
 		if (timeout > 0) setTimeout(close, timeout)

@@ -13,7 +13,7 @@ export function rememberWorkspace(state) {
 		globalThis.sessionStorage?.setItem(STORAGE_KEY, JSON.stringify({
 			view: state.view, caseId: Number(state.currentCase?.id || state.currentCaseId || 0),
 			caseTab: state.caseTab, masterTab: state.masterTab, customizingTab: state.customizingTab, masterDataTab: state.masterDataTab,
-			administrationTab: state.administrationTab, dashboardDate: state.dashboardDate,
+			administrationTab: state.administrationTab, dashboardDate: state.dashboardDate, dashboardDateChosenOn: state.dashboardDateChosenOn || '',
 		}))
 	} catch (_) {}
 }

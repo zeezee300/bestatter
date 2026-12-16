@@ -7,6 +7,7 @@
 // - „Verbindlich unterschreiben“ erzeugt die unterschriebene PDF (Unterschriftsbild, Ort, Datum, Uhrzeit, Prüfwert)
 
 import { orderDocumentNumber } from './case-kinds.js'
+import { localDay } from './local-date.js'
 
 /** Zeichenfläche für die Unterschrift (Maus, Finger, Stift). Striche bleiben als Punkte erhalten (Neuzeichnen, Export). */
 export function createSignaturePad(canvas, onChange = () => {}) {
@@ -100,7 +101,7 @@ export function createOrderSignature(ctx) {
 			let confirmedWarningCodes = []
 			if (!status.orderFrozen) {
 				const master = state.currentCase.masterData || {}
-				const data = { number: master.order_number || orderDocumentNumber(state.currentCase.caseNumber), date: master.order_date || new Date().toISOString().slice(0, 10), commissioningType: master.commissioning_type || '' }
+				const data = { number: master.order_number || orderDocumentNumber(state.currentCase.caseNumber), date: master.order_date || localDay(), commissioningType: master.commissioning_type || '' }
 				const check = await ctx.api(`${ctx.commercialUrl(state.currentCase.id)}/finalization-check?documentType=ORDER`, { method: 'POST', feedback: false, body: new URLSearchParams({ data: JSON.stringify(data) }) })
 				if ((check.errors || []).length) { ctx.notifyError(`Der Auftrag kann noch nicht unterschrieben werden:\n${check.errors.map((item) => `• ${item.label}: ${item.message}`).join('\n')}`); return false }
 				const warnings = (check.warnings || []).filter((item) => item.code !== 'NO_SIGNATURE')
@@ -132,7 +133,7 @@ export function createOrderSignature(ctx) {
 
 	function show(status, confirmedWarningCodes) {
 		const withdrawal = status.withdrawalApplies
-		const mailOption = status.mailAvailable ? `<label class="bp-inline-check bp-sign-mail"><input type="checkbox" id="sign-send-copy" ${status.email ? 'checked' : ''}> <span>Ausfertigung per E-Mail an</span></label><input type="email" id="sign-email" value="${esc(status.email || '')}" placeholder="E-Mail-Adresse" autocomplete="email" aria-label="E-Mail-Adresse für die Ausfertigung">` : '<p class="bp-muted">Ihre Ausfertigung erhalten Sie ausgedruckt oder nachträglich per E-Mail.</p>'
+		const mailOption = status.mailAvailable ? `<label class="bp-inline-check bp-sign-mail"><input type="checkbox" id="sign-send-copy" ${status.email ? 'checked' : ''}> <span>Ausfertigung per E-Mail an</span></label><input type="email" id="sign-email" value="${esc(status.email || '')}" placeholder="E-Mail-Adresse" autocomplete="email" aria-label="E-Mail-Adresse für die Ausfertigung">${state.operatingMode?.test ? '<small class="bp-test-mode-hint">Testbetrieb: Die Ausfertigung geht an die Adresse der angemeldeten Mitarbeiterin bzw. des Mitarbeiters.</small>' : ''}` : '<p class="bp-muted">Ihre Ausfertigung erhalten Sie ausgedruckt oder nachträglich per E-Mail.</p>'
 		root.insertAdjacentHTML('beforeend', `<div class="bp-sign-view" role="dialog" aria-modal="true" aria-labelledby="sign-title" data-order-signature>
 			<header class="bp-sign-head"><div><p class="bp-eyebrow">${esc(status.orderNumber)} · zur Unterschrift</p><h2 id="sign-title">${esc(status.documentTitle || 'Bestattungsauftrag und Vollmacht')}</h2></div><button type="button" class="bp-secondary" data-sign-cancel>Abbrechen</button></header>
 			<div class="bp-sign-body">
@@ -217,7 +218,7 @@ export function createOrderSignature(ctx) {
 		}
 		const done = (result, data) => {
 			const fileId = Number(result.pdf?.fileId || result.record?.data?.pdf?.fileId || 0)
-			const mailText = result.mail ? `Eine Ausfertigung wurde an ${esc(data.email)} gesendet.` : result.mailWarning ? esc(result.mailWarning) : 'Ihre Ausfertigung erhalten Sie ausgedruckt oder per E-Mail.'
+			const mailText = result.mail?.testRedirect ? `Testbetrieb: Die Ausfertigung wurde an ${esc(result.mail.testRedirect)} umgeleitet.` : result.mail ? `Eine Ausfertigung wurde an ${esc(data.email)} gesendet.` : result.mailWarning ? esc(result.mailWarning) : 'Ihre Ausfertigung erhalten Sie ausgedruckt oder per E-Mail.'
 			view.querySelector('.bp-sign-body').innerHTML = `<section class="bp-sign-done" data-sign-done><h3>Vielen Dank, ${esc(data.signerName)}.</h3><p>Der Auftrag ist unterschrieben.</p><p class="${result.mailWarning ? 'bp-warning-text' : 'bp-muted'}">${mailText}</p><div class="bp-sign-actions">${fileId ? '<button type="button" class="bp-secondary" data-sign-show-signed>Unterschriebenen Auftrag ansehen</button>' : ''}<button type="button" class="bp-primary" data-sign-finish>Zurück an das Bestattungsunternehmen</button></div></section>`
 			view.querySelector('[data-sign-cancel]').hidden = true
 			view.querySelector('[data-sign-finish]').onclick = () => close(true)

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Service;
 
+use OCP\IConfig;
 use OCP\IDBConnection;
 
 class CustomizingService {
@@ -19,8 +20,13 @@ class CustomizingService {
 	public const EXCHANGE_FORMAT = 'bestatter-value-lists';
 	/** Nicht im Paket: Bestattungsarten und -varianten werden im Variantenbaum mit ihren Leistungsregeln gepflegt. */
 	public const EXCHANGE_EXCLUDED_LISTS = ['FUNERAL_TYPE', 'BURIAL_VARIANT'];
+	/** 0.92.18: Werteliste „Feststellung des Todes“ und ihre bis 0.92.17 mitgelieferte Fassung (siehe migrateDeathDetermination()). */
+	public const DEATH_DETERMINATION_LIST = 'DEATH_DETERMINATION';
+	private const DEATH_DETERMINATION_LEGACY_NAME = 'Kenntnis des Todeszeitpunkts';
+	private const DEATH_DETERMINATION_LEGACY_ITEMS = ['EXAKT' => 'Exakt bekannt', 'ZEITRAUM' => 'Nur als Zeitraum bekannt', 'UNBEKANNT' => 'Noch unbekannt'];
 	public function __construct(
 		private IDBConnection $db,
+		private ?IConfig $config = null,
 	) {
 	}
 	public function ensureSeedData(): void {
@@ -68,6 +74,78 @@ class CustomizingService {
 			}
 		}
 	}
+	/**
+	 * 0.92.18: Die Werteliste „Feststellung des Todes“ hieß bis 0.92.17 „Kenntnis des Todeszeitpunkts“ und enthielt
+	 * EXAKT/ZEITRAUM/UNBEKANNT – das doppelte das Feld „Angabe des Todeszeitpunkts“. Beim Update wird die Liste nur dann durch
+	 * die neue Fassung ersetzt, wenn sie noch genau die drei mitgelieferten Einträge hat; eine selbst gepflegte Liste bleibt,
+	 * nur ein unveränderter alter Listenname wird angepasst. Ergebnis: replaced, renamed, unchanged oder missing.
+	 */
+	public function migrateDeathDetermination(): string {
+		$lookup = $this->db->getQueryBuilder();
+		$list = $lookup->select('id', 'name')->from('bestatter_choice_lists')->where($lookup->expr()->eq('list_key', $lookup->createNamedParameter(self::DEATH_DETERMINATION_LIST)))->executeQuery()->fetchAssociative();
+		if (!is_array($list)) {
+			return 'missing';
+		}
+		$listId = (int)$list['id'];
+		$seed = $this->seedList(self::DEATH_DETERMINATION_LIST);
+		if ($seed === null) {
+			return 'unchanged';
+		}
+		$current = [];
+		foreach ($this->itemsForList($listId) as $item) {
+			$current[(string)$item['value']] = (string)$item['label'];
+		}
+		ksort($current);
+		$legacy = self::DEATH_DETERMINATION_LEGACY_ITEMS;
+		ksort($legacy);
+		if ($current !== $legacy) {
+			if ((string)$list['name'] !== self::DEATH_DETERMINATION_LEGACY_NAME) {
+				return 'unchanged';
+			}
+			$this->renameList($listId, (string)$seed['name']);
+			return 'renamed';
+		}
+		$this->db->beginTransaction();
+		try {
+			$delete = $this->db->getQueryBuilder();
+			$delete->delete('bestatter_choice_items')->where($delete->expr()->eq('list_id', $delete->createNamedParameter($listId)))->executeStatement();
+			foreach ($seed['items'] as $position => $item) {
+				$insert = $this->db->getQueryBuilder();
+				$insert->insert('bestatter_choice_items')->values([
+					'list_id' => $insert->createNamedParameter($listId),
+					'value' => $insert->createNamedParameter((string)$item[0]),
+					'label' => $insert->createNamedParameter((string)$item[1]),
+					'sort_order' => $insert->createNamedParameter($position + 1),
+				])->executeStatement();
+			}
+			$this->renameList($listId, (string)$seed['name']);
+			$this->db->commit();
+		} catch (\Throwable $error) {
+			$this->db->rollBack();
+			throw $error;
+		}
+		return 'replaced';
+	}
+
+	private function renameList(int $listId, string $name): void {
+		$update = $this->db->getQueryBuilder();
+		$update->update('bestatter_choice_lists')->set('name', $update->createNamedParameter($name))->where($update->expr()->eq('id', $update->createNamedParameter($listId)))->executeStatement();
+	}
+
+	/** Eintrag einer Liste aus der mitgelieferten Erstausstattung (resources/initial-customizing.json). */
+	private function seedList(string $key): ?array {
+		if (!is_file(self::RESOURCE)) {
+			return null;
+		}
+		$payload = json_decode((string)file_get_contents(self::RESOURCE), true, 512, JSON_THROW_ON_ERROR);
+		foreach ($payload['lists'] ?? [] as $list) {
+			if (($list['key'] ?? '') === $key) {
+				return $list;
+			}
+		}
+		return null;
+	}
+
 	public function caseFieldSchema(): array {
 		$path = __DIR__ . '/../../resources/case-field-schema.json';
 		return is_file($path) ? json_decode((string)file_get_contents($path), true, 512, JSON_THROW_ON_ERROR) : [];
@@ -76,7 +154,7 @@ class CustomizingService {
 		$q = $this->db->getQueryBuilder();
 		$rows = $q->select('l.id', 'l.list_key', 'l.name', 'l.sort_order', $q->func()->count('i.id', 'item_count'))->from('bestatter_choice_lists', 'l')->leftJoin('l', 'bestatter_choice_items', 'i', $q->expr()->eq('l.id', 'i.list_id'))->groupBy('l.id', 'l.list_key', 'l.name', 'l.sort_order')->orderBy('l.sort_order', 'ASC')->executeQuery()->fetchAllAssociative();
 		$rows = array_values(array_filter($rows, static fn ($row) => $row['list_key'] !== 'FUNERAL_TYPE'));
-		return ['lists' => array_map(fn ($row) => ['id' => (int)$row['id'],'key' => $row['list_key'],'name' => $row['name'],'itemCount' => (int)$row['item_count'],'technicalValuesLocked' => isset(self::FIXED_VALUE_LISTS[(string)$row['list_key']]),'protectedValues' => $row['list_key'] === self::RESOURCE_TYPE_LIST ? SchedulingRules::SYSTEM_RESOURCE_TYPES : [],'items' => $this->itemsForList((int)$row['id']),'tree' => $row['list_key'] === 'BURIAL_VARIANT'?$this->treeForKey('BURIAL_VARIANT'):[]], $rows)];
+		return ['lists' => array_map(fn ($row) => ['id' => (int)$row['id'],'key' => $row['list_key'],'name' => $row['name'],'itemCount' => (int)$row['item_count'],'technicalValuesLocked' => isset(self::FIXED_VALUE_LISTS[(string)$row['list_key']]),'protectedValues' => $row['list_key'] === self::RESOURCE_TYPE_LIST ? SchedulingRules::SYSTEM_RESOURCE_TYPES : [],'items' => $row['list_key'] === 'BURIAL_VARIANT' ? $this->withVariantUsage($this->itemsForList((int)$row['id'])) : $this->itemsForList((int)$row['id']),'tree' => $row['list_key'] === 'BURIAL_VARIANT'?$this->treeForKey('BURIAL_VARIANT'):[]], $rows)];
 	}
 
 	public function valuesForKey(string $key): array {
@@ -120,10 +198,11 @@ class CustomizingService {
 		$list = $this->listId($key);
 		$this->assertUniqueValue($list, $value);
 		$variant = $key === 'BURIAL_VARIANT' ? $this->variantFields($list, $parentValue, $funeralScope) : ['parent' => null, 'metadata' => $key === self::RESOURCE_TYPE_LIST ? $this->resourceTypeMetadata($value, $extra) : null];
+		// 0.92.19: Nach einem Umsortieren sind die Positionen 10, 20, 30 …; ein neuer Eintrag kommt ans Ende, nicht dazwischen.
 		$countQuery = $this->db->getQueryBuilder();
 		$count = (int)$countQuery->select($countQuery->func()->count('*', 'count'))->from('bestatter_choice_items')->where($countQuery->expr()->eq('list_id', $countQuery->createNamedParameter($list)))->executeQuery()->fetchOne();
 		$insert = $this->db->getQueryBuilder();
-		$insert->insert('bestatter_choice_items')->values(['list_id' => $insert->createNamedParameter($list),'value' => $insert->createNamedParameter($value),'label' => $insert->createNamedParameter($label),'sort_order' => $insert->createNamedParameter($count + 1),'parent_item_id' => $insert->createNamedParameter($variant['parent']),'metadata' => $insert->createNamedParameter($variant['metadata'])])->executeStatement();
+		$insert->insert('bestatter_choice_items')->values(['list_id' => $insert->createNamedParameter($list),'value' => $insert->createNamedParameter($value),'label' => $insert->createNamedParameter($label),'sort_order' => $insert->createNamedParameter(max($count, $this->maxSortOrder($list)) + 1),'parent_item_id' => $insert->createNamedParameter($variant['parent']),'metadata' => $insert->createNamedParameter($variant['metadata'])])->executeStatement();
 		return $this->itemById((int)$this->db->lastInsertId('bestatter_choice_items'));
 	}
 
@@ -154,8 +233,15 @@ class CustomizingService {
 		$q->update('bestatter_choice_items')->set('value', $q->createNamedParameter($value))->set('label', $q->createNamedParameter($label));
 		if ($variant !== null) {
 			$q->set('parent_item_id', $q->createNamedParameter($variant['parent']))->set('metadata', $q->createNamedParameter($variant['metadata']));
+			// 0.92.19: Beim Verschieben unter eine andere Variante kommt der Eintrag ans Ende seiner neuen Geschwister.
+			if ($listKey === 'BURIAL_VARIANT' && $this->itemById($id)['parentItemId'] !== $variant['parent']) {
+				$q->set('sort_order', $q->createNamedParameter($this->maxSortOrder((int)$row['list_id']) + 10));
+			}
 		}
 		$q->where($q->expr()->eq('id', $q->createNamedParameter($id)))->executeStatement();
+		if ($listKey === 'BURIAL_VARIANT' && $variant !== null) {
+			$this->propagateVariantScope((int)$row['list_id'], $id, (string)$variant['metadata']);
+		}
 		return $this->itemById($id);
 	}
 
@@ -346,6 +432,64 @@ class CustomizingService {
 		if ($q->executeQuery()->fetchOne() !== false) {
 			throw new \InvalidArgumentException('Dieser technische Wert ist in der Werteliste bereits vorhanden.');
 		}
+	}
+
+	/**
+	 * 0.92.19: Untervarianten übernehmen die Zuordnung (Feuer/Erde/offen) ihrer Bestattungsart. Ändert sich die Zuordnung
+	 * oder wird ein Zweig verschoben, erhalten alle Untervarianten dieselbe Zuordnung.
+	 */
+	private function propagateVariantScope(int $listId, int $id, string $metadata): void {
+		$items = $this->itemsForList($listId);
+		$children = [];
+		foreach ($items as $item) {
+			$children[(int)($item['parentItemId'] ?? 0)][] = (int)$item['id'];
+		}
+		$pending = $children[$id] ?? [];
+		while ($pending !== []) {
+			$child = array_shift($pending);
+			$update = $this->db->getQueryBuilder();
+			$update->update('bestatter_choice_items')->set('metadata', $update->createNamedParameter($metadata))->where($update->expr()->eq('id', $update->createNamedParameter($child)))->andWhere($update->expr()->eq('list_id', $update->createNamedParameter($listId)))->executeStatement();
+			array_push($pending, ...($children[$child] ?? []));
+		}
+	}
+
+	private function maxSortOrder(int $listId): int {
+		$q = $this->db->getQueryBuilder();
+		return (int)$q->select($q->func()->max('sort_order'))->from('bestatter_choice_items')->where($q->expr()->eq('list_id', $q->createNamedParameter($listId)))->executeQuery()->fetchOne();
+	}
+
+	/**
+	 * 0.92.19: Verwendung je Bestattungsvariante für die Pflege – Fälle (auch Aufträge und Vorsorgen), Variantenregeln
+	 * und Anlagevorlagen. Löschen bleibt serverseitig gesperrt, solange Untervarianten, Regeln oder Fälle verweisen.
+	 *
+	 * @param list<array> $items
+	 * @return list<array>
+	 */
+	private function withVariantUsage(array $items): array {
+		$count = function (string $table, string $column): array {
+			$q = $this->db->getQueryBuilder();
+			$rows = $q->select($column)->selectAlias($q->func()->count('id'), 'usage_count')->from($table)->where($q->expr()->isNotNull($column))->groupBy($column)->executeQuery()->fetchAllAssociative();
+			$result = [];
+			foreach ($rows as $row) {
+				$result[(string)$row[$column]] = (int)$row['usage_count'];
+			}
+			return $result;
+		};
+		$cases = $count('bestatter_cases', 'burial_variant_code');
+		$rules = $count('bestatter_burial_variant_rules', 'variant_code');
+		$templates = [];
+		$raw = json_decode((string)($this->config?->getAppValue('bestatter', CreationTemplateService::CONFIG_KEY, '') ?? ''), true);
+		foreach ((array)($raw['templates'] ?? []) as $template) {
+			$code = strtoupper(trim((string)($template['burialVariantCode'] ?? '')));
+			if ($code !== '') {
+				$templates[$code] = ($templates[$code] ?? 0) + 1;
+			}
+		}
+		return array_map(static function (array $item) use ($cases, $rules, $templates): array {
+			$value = (string)$item['value'];
+			$item['usage'] = ['cases' => $cases[$value] ?? 0, 'rules' => $rules[$value] ?? 0, 'templates' => $templates[strtoupper($value)] ?? 0];
+			return $item;
+		}, $items);
 	}
 
 	private function itemsForList(int $listId): array {

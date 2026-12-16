@@ -33,6 +33,7 @@ class DevelopmentResetService {
 		'bestatter_side_orders',
 		'bestatter_mail_outbox',
 		'bestatter_dereg_mail_outbox',
+		'bestatter_schedule_history',
 		'bestatter_record_assignees',
 		'bestatter_case_labels',
 		'bestatter_precare_funding',
@@ -47,6 +48,7 @@ class DevelopmentResetService {
 		private IConfig $config,
 		private InstallationConfigService $installationConfig,
 		private CaseStorageService $storage,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -84,8 +86,24 @@ class DevelopmentResetService {
 
 	public function reset(?string $backupPath = null): array {
 		$this->requireDevelopmentInstance();
+		return $this->resetOperationalData($backupPath, 'bestatter-development-reset-');
+	}
+
+	/**
+	 * 0.92.17: Produktivstart – Bewegungsdaten des Testbetriebs entfernen (Fälle, Rechnungen, Abmeldungen, Termine,
+	 * Protokoll, Nummernkreise …), Einstellungen und Stammdaten bleiben. Vorher entsteht dieselbe JSON-Sicherung wie
+	 * beim Entwicklungsreset. Nur im (nicht gesperrten) Testbetrieb; den Ablauf steuert ProductionStartService.
+	 */
+	public function resetForProductionStart(?string $backupPath = null): array {
+		if (!isset($this->operatingMode) || !$this->operatingMode->isTest() || $this->operatingMode->isLocked()) {
+			throw new \RuntimeException('Testdaten werden nur beim Produktivstart einer nicht gesperrten Instanz im Testbetrieb entfernt.');
+		}
+		return $this->resetOperationalData($backupPath, 'bestatter-produktivstart-');
+	}
+
+	private function resetOperationalData(?string $backupPath, string $backupPrefix): array {
 		$records = $this->recordRows();
-		$backupPath = $this->backup($backupPath);
+		$backupPath = $this->backup($backupPath, $backupPrefix);
 		$calendar = $this->deleteCalendarObjects($records);
 		$folders = $this->deleteCaseFolders();
 		$folders['captureInboxes'] = $this->deleteCaptureInboxes();
@@ -110,11 +128,11 @@ class DevelopmentResetService {
 		];
 	}
 
-	private function backup(?string $requestedPath): string {
+	private function backup(?string $requestedPath, string $prefix = 'bestatter-development-reset-'): string {
 		$path = trim((string)$requestedPath);
 		if ($path === '') {
 			$dataDirectory = rtrim((string)$this->config->getSystemValueString('datadirectory'), '/\\');
-			$path = $dataDirectory . DIRECTORY_SEPARATOR . 'bestatter-development-reset-' . date('Ymd-His') . '.json';
+			$path = $dataDirectory . DIRECTORY_SEPARATOR . $prefix . date('Ymd-His') . '.json';
 		}
 		$directory = dirname($path);
 		if (!is_dir($directory) || !is_writable($directory)) {

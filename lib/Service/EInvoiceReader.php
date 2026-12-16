@@ -145,7 +145,7 @@ final class EInvoiceReader {
 		}
 		$data = [
 			'supplierName' => mb_substr($invoice['seller']['name'], 0, 200), 'supplierInvoiceNumber' => mb_substr($invoice['number'], 0, 100),
-			'invoiceDate' => $invoice['issueDate'], 'receivedDate' => $receivedDate !== '' ? $receivedDate : date('Y-m-d'), 'dueDate' => $invoice['dueDate'],
+			'invoiceDate' => $invoice['issueDate'], 'receivedDate' => $receivedDate !== '' ? $receivedDate : LocalTime::today(), 'dueDate' => $invoice['dueDate'],
 			'declaredGrossCents' => max(0, $gross), 'notes' => implode(' ', $notes), 'items' => $items,
 		];
 		if ($data['supplierName'] === '' || $data['supplierInvoiceNumber'] === '' || $data['invoiceDate'] === '') {

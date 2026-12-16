@@ -20,13 +20,19 @@ class TypicalCostService {
 	public const CONFIG_KEY = PriceTerms::CONFIG_KEY;
 	public const SCOPES = ['ALL' => 'alle Bestattungsarten', 'BURIAL' => 'Erdbestattung', 'CREMATION' => 'Feuerbestattung'];
 	public const CONDITIONS = ['ALWAYS' => 'immer', 'CEREMONY' => 'nur mit Trauerfeier'];
-	public const QUANTITIES = ['ONE' => '1', 'PAID_CERTIFICATES' => 'Sterbeurkunden (gebührenpflichtig)'];
+	public const QUANTITIES = ['ONE' => '1', 'PAID_CERTIFICATES' => 'Sterbeurkunden (gebührenpflichtig)', 'INTERNATIONAL_CERTIFICATES' => 'Sterbeurkunden international (gebührenpflichtig)'];
+	/** 0.92.18: Mengenarten nach einer Anzahl im Auftrag – Schlüssel der Tatsache und Text für Begründung und Hinweis. */
+	private const COUNT_QUANTITIES = [
+		'PAID_CERTIFICATES' => ['fact' => 'paidCertificates', 'text' => 'gebührenpflichtige Sterbeurkunden'],
+		'INTERNATIONAL_CERTIFICATES' => ['fact' => 'internationalCertificates', 'text' => 'internationale Sterbeurkunden'],
+	];
 	/**
 	 * Einträge zum früher mitgelieferten Beispielkatalog. Seit OP-071 startet eine neue Installation ohne typische Fremdkosten
 	 * (sie kommen mit dem Einrichtungspaket); die Migration 5801 übernimmt diese Liste nur in Installationen mit Beispielkatalog.
 	 */
 	public const SAMPLE_ENTRIES = [
 		['article' => '72010', 'scope' => 'ALL', 'condition' => 'ALWAYS', 'quantity' => 'PAID_CERTIFICATES'],
+		['article' => '72020', 'scope' => 'ALL', 'condition' => 'ALWAYS', 'quantity' => 'INTERNATIONAL_CERTIFICATES'],
 		['article' => '73010', 'scope' => 'CREMATION', 'condition' => 'ALWAYS', 'quantity' => 'ONE'],
 		['article' => '63010', 'scope' => 'CREMATION', 'condition' => 'ALWAYS', 'quantity' => 'ONE'],
 		['article' => '64010', 'scope' => 'BURIAL', 'condition' => 'ALWAYS', 'quantity' => 'ONE'],
@@ -176,6 +182,7 @@ class TypicalCostService {
 		$variantCode = (string)($case['burialVariantCode'] ?? $m['burial_variant_code'] ?? '');
 		$facts = ProcessRules::funeralFacts($variantCode, (string)($case['funeralType'] ?? $m['funeral_type'] ?? ''), $variants);
 		$paid = (int)($m['urkunden_gebuehrenpflichtig'] ?? $m['certificate_paid_count'] ?? 0);
+		$international = (int)($m['urkunden_international'] ?? 0);
 		$resolved = [];
 		foreach ($this->articles?->allArticles() ?? [] as $article) {
 			$resolved[strtoupper((string)$article['articleNumber'])] = $article;
@@ -183,7 +190,7 @@ class TypicalCostService {
 		return self::evaluate($this->stored()['entries'], $resolved, [
 			'scope' => (string)$facts['scope'], 'path' => self::variantPath($variantCode, $variants),
 			'ceremony' => ($case['withFuneralCeremony'] ?? null) === true || (string)($m['with_funeral_ceremony'] ?? '') === '1',
-			'paidCertificates' => max(0, $paid),
+			'paidCertificates' => max(0, $paid), 'internationalCertificates' => max(0, $international),
 		], $services['items'] ?? []);
 	}
 
@@ -191,7 +198,7 @@ class TypicalCostService {
 	 * Reine Auswertung (ohne Nextcloud testbar).
 	 * @param list<array{article: string, scope: string, condition: string, quantity: string}> $entries
 	 * @param array<string, array> $articlesByNumber Artikel des Leistungskatalogs, Schlüssel Artikelnummer in Großbuchstaben
-	 * @param array{scope: string, path: list<string>, ceremony: bool, paidCertificates: int} $facts
+	 * @param array{scope: string, path: list<string>, ceremony: bool, paidCertificates: int, internationalCertificates?: int} $facts
 	 */
 	public static function evaluate(array $entries, array $articlesByNumber, array $facts, array $items): array {
 		$present = [];
@@ -221,21 +228,23 @@ class TypicalCostService {
 			if (isset($suggestions[$id])) {
 				continue;
 			}
-			$byCertificates = $entry['quantity'] === 'PAID_CERTIFICATES';
-			// Ohne gebührenpflichtige Sterbeurkunden (Feld 0 oder leer) fällt keine Gebühr an.
-			if ($byCertificates && $facts['paidCertificates'] <= 0) {
+			$count = self::COUNT_QUANTITIES[$entry['quantity']] ?? null;
+			$byCertificates = $count !== null;
+			$expected = $byCertificates ? (int)($facts[$count['fact']] ?? 0) : 1;
+			// Ohne gebührenpflichtige bzw. internationale Sterbeurkunden (Feld 0 oder leer) fällt keine Gebühr an.
+			if ($byCertificates && $expected <= 0) {
 				continue;
 			}
-			$quantity = $byCertificates ? $facts['paidCertificates'] : 1;
+			$quantity = $expected;
 			$suggestions[$id] = [
 				'articleId' => $id, 'articleNumber' => (string)$article['articleNumber'], 'title' => (string)$article['shortName'], 'quantity' => $quantity,
 				'priceBasis' => (string)($article['priceBasis'] ?? 'FIXED'), 'guidePriceCents' => $article['guidePriceCents'] ?? null,
-				'reason' => self::reason($entry) . ($byCertificates ? ' · ' . $facts['paidCertificates'] . ' gebührenpflichtige Sterbeurkunden' : ''),
+				'reason' => self::reason($entry) . ($byCertificates ? ' · ' . $expected . ' ' . $count['text'] : ''),
 				'present' => isset($present[$id]),
 			];
-			if ($byCertificates && isset($present[$id]) && $facts['paidCertificates'] > 0 && abs($quantities[$id] - $facts['paidCertificates']) > 0.0005) {
+			if ($byCertificates && isset($present[$id]) && abs($quantities[$id] - $expected) > 0.0005) {
 				$mismatches[] = ['articleId' => $id, 'articleNumber' => (string)$article['articleNumber'], 'title' => (string)$article['shortName'],
-					'quantity' => $quantities[$id], 'expected' => $facts['paidCertificates']];
+					'quantity' => $quantities[$id], 'expected' => $expected, 'countLabel' => $count['text'], 'field' => $entry['quantity'] === 'INTERNATIONAL_CERTIFICATES' ? 'urkunden_international' : 'urkunden_gebuehrenpflichtig'];
 			}
 		}
 		$list = array_values($suggestions);

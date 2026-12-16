@@ -53,6 +53,26 @@ export function defaultTime(type, scheduling) {
 	return type === 'task' ? hours.end : hours.start
 }
 
+/**
+ * 0.92.21: Vorschlag für einen neuen Termin, der nicht in der Vergangenheit liegt: vor Arbeitsbeginn der Arbeitsbeginn,
+ * während der Arbeitszeit die nächste volle Stunde, nach Arbeitsende (bzw. wenn keine volle Stunde mehr passt) der nächste Tag zum Arbeitsbeginn.
+ * Aufgaben bleiben am selben Tag zum Arbeitsende fällig. Ergebnis: „JJJJ-MM-TTTHH:MM“ in Ortszeit.
+ */
+export function defaultDateTime(type, scheduling, now = new Date()) {
+	const pad = (value) => String(value).padStart(2, '0')
+	const day = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+	const hours = workingHours(scheduling)
+	if (type !== 'schedule') return `${day(now)}T${defaultTime(type, scheduling)}`
+	const start = toMinutes(hours.start)
+	const end = toMinutes(hours.end)
+	const current = now.getHours() * 60 + now.getMinutes()
+	if (current < start) return `${day(now)}T${hours.start}`
+	const nextHour = (Math.floor(current / 60) + 1) * 60
+	if (nextHour + 60 <= end) return `${day(now)}T${fromMinutes(nextHour)}`
+	const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12)
+	return `${day(tomorrow)}T${hours.start}`
+}
+
 /** 0.90.5: Termine aus einem Ablaufschritt oder einer Aufgabe sind abgestimmt und werden „Bestätigt“ vorbelegt. */
 export function defaultScheduleStatus(data) {
 	const source = String(data?.link?.source || '').toUpperCase()

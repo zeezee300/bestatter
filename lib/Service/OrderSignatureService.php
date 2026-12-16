@@ -179,7 +179,7 @@ class OrderSignatureService {
 		if (!$status['orderFrozen']) {
 			$this->commercial->freezeOrder($caseId, [
 				'number' => trim((string)($master['order_number'] ?? '')) ?: CaseKinds::orderDocumentNumber((string)$case['caseNumber']),
-				'date' => trim((string)($master['order_date'] ?? '')) ?: date('Y-m-d'),
+				'date' => trim((string)($master['order_date'] ?? '')) ?: LocalTime::today(),
 				'commissioningType' => (string)($master['commissioning_type'] ?? ''),
 				// Der Hinweis „noch keine Unterschrift“ erledigt sich mit genau dieser Unterschrift.
 				'confirmedWarningCodes' => array_values(array_unique([...array_map('strval', (array)($input['confirmedWarningCodes'] ?? [])), 'NO_SIGNATURE'])),

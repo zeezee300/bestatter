@@ -20,6 +20,34 @@
     "key": "birth_registry_office"
   },
   {
+    "label": "Nachweis der Geburt",
+    "key": "birth_registration"
+  },
+  {
+    "label": "Geburtsregisternummer (Registernummer)",
+    "key": "birth_register_number"
+  },
+  {
+    "label": "Geburtsregister (Jahr)",
+    "key": "birth_register_year"
+  },
+  {
+    "label": "Geburtsstandesamt im Ausland (Behörde, Ort, Land)",
+    "key": "birth_registry_foreign"
+  },
+  {
+    "label": "Datum der eidesstattlichen Versicherung zur Geburt",
+    "key": "birth_affidavit_date"
+  },
+  {
+    "label": "Eidesstattliche Versicherung abgegeben von / vor",
+    "key": "birth_affidavit_by"
+  },
+  {
+    "label": "Hinweis zum Nachweis der Geburt",
+    "key": "birth_registration_note"
+  },
+  {
     "label": "Niederlassung",
     "key": "branch"
   },
@@ -406,5 +434,77 @@
   {
     "label": "BIC des SEPA-Mandats",
     "key": "sepa_debtor_bic"
+  },
+  {
+    "label": "Anzeigender (Art)",
+    "key": "death_reporter_type"
+  },
+  {
+    "label": "Anzeigendes Bestattungsunternehmen",
+    "key": "death_reporter_undertaker"
+  },
+  {
+    "label": "Polizeidienststelle",
+    "key": "police_station"
+  },
+  {
+    "label": "Sachbearbeiter/in Polizei",
+    "key": "police_officer"
+  },
+  {
+    "label": "Dienstnummer Polizei",
+    "key": "police_badge_number"
+  },
+  {
+    "label": "Telefon Polizei",
+    "key": "police_phone"
+  },
+  {
+    "label": "E-Mail Polizei",
+    "key": "police_email"
+  },
+  {
+    "label": "Vorgangs- / Tagebuchnummer Polizei",
+    "key": "police_reference"
+  },
+  {
+    "label": "Polizeiliche Aufnahme am",
+    "key": "police_reported_at"
+  },
+  {
+    "label": "Aktenzeichen Staatsanwaltschaft",
+    "key": "prosecutor_reference"
+  },
+  {
+    "label": "Anzeigender (Kontakt)",
+    "key": "death_reporter_contact"
+  },
+  {
+    "label": "Anzeigender (Name / Einrichtung)",
+    "key": "death_reporter_name"
+  },
+  {
+    "label": "Anzeigender (Beziehung / Ansprechperson)",
+    "key": "death_reporter_relation"
+  },
+  {
+    "label": "Anzeigender (Straße)",
+    "key": "death_reporter_street"
+  },
+  {
+    "label": "Anzeigender (PLZ / Ort)",
+    "key": "death_reporter_postal_city"
+  },
+  {
+    "label": "Anzeigender (Land)",
+    "key": "death_reporter_country"
+  },
+  {
+    "label": "Anzeigender (Telefon)",
+    "key": "death_reporter_phone"
+  },
+  {
+    "label": "Anzeigender (E-Mail)",
+    "key": "death_reporter_email"
   }
 ]

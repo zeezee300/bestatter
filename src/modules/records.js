@@ -1,8 +1,11 @@
 import { mailButton, printButton } from './icons.js'
 import { UNSAVED_CASE_HINT } from './case-unsaved.js'
 import { DEFAULT_META } from './process-logic.js'
+import { caseKindOf } from './case-kinds.js'
+import { DEFAULT_TASK_FILTERS, DUE_FILTERS, ORIGIN_FILTERS, activeFilterCount, loadTaskFilters, matchesDue, originTag, phaseName, phaseOptionGroups, saveTaskFilters, taskOrigin, taskPhaseKey } from './task-filters.js'
 import { offeredResources, groupByType, droppedKeys, normalizeKeys, requiredResources, resourceChips, resourceDisplayName, resourceTypeIcon, resourceTypeInfo, scheduleResources } from './scheduling-resources.js'
-import { availabilityChip, availabilitySummary, changeReasonRequired, defaultScheduleStatus, defaultTime, durationFromEnd, endTime, fromMinutes, scheduleChanges, splitDateTime, startFromTimelineClick, statusHint, timelineHtml, toMinutes, workingHours } from './schedule-form.js'
+import { availabilityChip, availabilitySummary, changeReasonRequired, defaultDateTime, defaultScheduleStatus, defaultTime, durationFromEnd, endTime, fromMinutes, scheduleChanges, splitDateTime, startFromTimelineClick, statusHint, timelineHtml, toMinutes, workingHours } from './schedule-form.js'
+import { formatRecordDate as formatLocalRecordDate } from './local-date.js'
 
 export function createRecordsModule(ctx) {
 	const { root, urls, state, recordLabels, apiBase } = ctx
@@ -34,10 +37,29 @@ export function createRecordsModule(ctx) {
 	// statt dem Anwender die vorgesehene Warnung zu zeigen.
 	const notifyWarning = (...args) => ctx.notifyWarning(...args)
 	const showFilePreview = (...args) => ctx.showFilePreview?.(...args)
+	// 0.92.20: Filterwahl der Aufgabenliste je Browser merken (Fälligkeit, Phase, Herkunft und die bisherigen Filter).
+	const savedTaskFilters = loadTaskFilters()
+	state.taskFilters = { ...DEFAULT_TASK_FILTERS, ...(state.taskFilters || {}), ...savedTaskFilters.filters }
+	if (['DUE_ASC', 'DUE_DESC', 'PRIORITY', 'CASE_NUMBER', 'BRANCH', 'ASSIGNEE', 'STATUS'].includes(savedTaskFilters.sort)) state.taskSort = savedTaskFilters.sort
+	const taskKind = (item) => caseKindOf(ctx.recordCase?.(item))
+	if (typeof root?.addEventListener === 'function') root.addEventListener('click', (event) => {
+		const target = event.target instanceof Element ? event.target : null
+		const due = target?.closest('[data-task-due]')
+		if (due) { state.taskFilters.due = due.dataset.taskDue || 'ALL'; render(); return }
+		if (target?.closest('[data-task-filters-reset]')) {
+			const inCase = target.closest('[data-task-filters-reset]').dataset.taskFiltersReset === 'case'
+			state.taskFilters = { ...DEFAULT_TASK_FILTERS, ...(inCase ? { caseId: state.taskFilters.caseId, branch: state.taskFilters.branch } : {}) }
+			render()
+		}
+	})
 
-	function filteredTaskRecords(records) {
-		const filters = state.taskFilters
+	function filteredTaskRecords(records, overrides = {}) {
+		const filters = { ...DEFAULT_TASK_FILTERS, ...state.taskFilters, ...overrides }
+		const now = new Date()
 		const visible = records.filter((item) => {
+			if (!matchesDue(item, filters.due, now)) return false
+			if (filters.origin !== 'ALL' && taskOrigin(item) !== filters.origin) return false
+			if (filters.phase !== 'ALL' && taskPhaseKey(item, taskKind(item)) !== filters.phase) return false
 			if (!state.showCompletedTasks && filters.status !== 'ERLEDIGT' && item.status === 'ERLEDIGT') return false
 			if (filters.caseId !== 'ALL' && String(item.caseId || 0) !== filters.caseId) return false
 			if (filters.branch !== 'ALL' && recordBranch(item) !== filters.branch) return false
@@ -69,17 +91,39 @@ export function createRecordsModule(ctx) {
 		return `<option value="ALL">${esc(allLabel)}</option>${items.map(([value, label]) => `<option value="${esc(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${esc(label)}</option>`).join('')}`
 	}
 
-	function taskToolbar(caseId) {
+	function taskToolbar(caseId, records = []) {
 		const branches = [...new Set(state.cases.map((item) => String(item.branch || item.masterData?.branch || '')).filter(Boolean))].sort().map((value) => [value, value])
 		const cases = state.cases.slice().sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })).map((item) => [String(item.id), `${item.caseNumber} · ${item.lastName}, ${item.firstName}`])
 		const members = (state.team.members || []).map((member) => [member.uid, member.displayName || member.uid])
-		return `<div class="bp-task-toolbar" aria-label="Aufgaben filtern und sortieren">
+		// 0.92.20: gemerkter Fall, den es nicht mehr gibt, würde die Liste unbemerkt leeren
+		if (state.taskFilters.caseId !== 'ALL' && !state.cases.some((item) => String(item.id) === String(state.taskFilters.caseId))) state.taskFilters.caseId = 'ALL'
+		saveTaskFilters(state.taskFilters, state.taskSort)
+		const inCase = Boolean(caseId)
+		const base = filteredTaskRecords(records, { due: 'ALL', phase: 'ALL', origin: 'ALL', caseId: 'ALL', branch: 'ALL', assignee: 'ALL', status: 'ALL', role: 'ALL' })
+		const withoutDue = filteredTaskRecords(records, { due: 'ALL' })
+		const shown = filteredTaskRecords(records)
+		const now = new Date()
+		const dueChips = [['ALL', 'Alle'], ...DUE_FILTERS].map(([value, label]) => {
+			const count = value === 'ALL' ? withoutDue.length : withoutDue.filter((item) => matchesDue(item, value, now)).length
+			const selected = (state.taskFilters.due || 'ALL') === value
+			return `<button type="button" class="bp-due-chip ${selected ? 'is-selected' : ''} ${value === 'OVERDUE' && count ? 'is-overdue' : ''}" data-task-due="${value}" aria-pressed="${selected ? 'true' : 'false'}">${esc(label)} <b>${count}</b></button>`
+		}).join('')
+		const phase = phaseOptionGroups(records, taskKind, inCase ? caseKindOf(state.cases.find((item) => Number(item.id) === Number(caseId))) : '')
+		const selectedPhase = state.taskFilters.phase || 'ALL'
+		const phaseKnown = selectedPhase === 'ALL' || selectedPhase === 'NONE' || phase.groups.some((group) => group.options.some(([value]) => value === selectedPhase))
+		const [missingKind, missingPhase] = selectedPhase.split(':')
+		const phaseSelect = `<select data-task-filter="phase"><option value="ALL">Alle Phasen</option>${phase.groups.map((group) => `<optgroup label="${esc(group.label)}">${group.options.map(([value, label, full]) => `<option value="${esc(value)}" ${value === selectedPhase ? 'selected' : ''} title="${esc(full)}">${esc(inCase ? label : full)}</option>`).join('')}</optgroup>`).join('')}${phaseKnown ? '' : `<option value="${esc(selectedPhase)}" selected>${esc(`${missingPhase} ${phaseName(missingKind, missingPhase)} (keine Aufgaben)`)}</option>`}${phase.hasNone || selectedPhase === 'NONE' ? `<option value="NONE" ${selectedPhase === 'NONE' ? 'selected' : ''}>Ohne Phase (frei angelegt)</option>` : ''}</select>`
+		const active = activeFilterCount(state.taskFilters, inCase)
+		const summary = `<div class="bp-task-summary" aria-live="polite"><span><b>${shown.length}</b> von ${base.length} Aufgaben${active ? ` · ${active} Filter aktiv` : ''}</span>${active ? `<button type="button" class="bp-secondary bp-task-reset" data-task-filters-reset="${inCase ? 'case' : 'all'}">Filter zurücksetzen</button>` : ''}</div>`
+		return `<div class="bp-due-chips" role="group" aria-label="Fälligkeit">${dueChips}</div><div class="bp-task-toolbar" aria-label="Aufgaben filtern und sortieren">
+			<label><span>Phase</span>${phaseSelect}</label>
+			<label><span>Herkunft</span><select data-task-filter="origin">${filterOptions(ORIGIN_FILTERS, state.taskFilters.origin || 'ALL', 'Alle Herkünfte')}</select></label>
 			${caseId ? '' : `<label><span>Fallnummer</span><select data-task-filter="caseId">${filterOptions(cases, state.taskFilters.caseId, 'Alle Fälle / allgemein')}</select></label><label><span>Niederlassung</span><select data-task-filter="branch">${filterOptions(branches, state.taskFilters.branch, 'Alle Niederlassungen')}</select></label>`}
 			<label><span>Rolle</span><select data-task-filter="role">${filterOptions([['MINE', 'Meine Aufgaben (ich oder meine Rolle)'], ...Object.entries(DEFAULT_META.roleLabels).filter(([key]) => key && key !== 'FALLVERANTWORTLICH')], state.taskFilters.role || 'ALL', 'Alle Rollen')}</select></label>
 			<label><span>Zuständigkeit</span><select data-task-filter="assignee">${filterOptions(members, state.taskFilters.assignee, 'Alle Zuständigen')}</select></label>
 			<label><span>Status</span><select data-task-filter="status">${filterOptions([['OFFEN', 'Offen'], ['IN_BEARBEITUNG', 'In Bearbeitung'], ['ERLEDIGT', 'Erledigt']], state.taskFilters.status, 'Alle Status')}</select></label>
 			<label><span>Sortierung</span><select id="task-sort"><option value="DUE_ASC" ${state.taskSort === 'DUE_ASC' ? 'selected' : ''}>Fälligkeit aufsteigend</option><option value="DUE_DESC" ${state.taskSort === 'DUE_DESC' ? 'selected' : ''}>Fälligkeit absteigend</option><option value="PRIORITY" ${state.taskSort === 'PRIORITY' ? 'selected' : ''}>Priorität (kritisch zuerst)</option><option value="CASE_NUMBER" ${state.taskSort === 'CASE_NUMBER' ? 'selected' : ''}>Fallnummer</option><option value="BRANCH" ${state.taskSort === 'BRANCH' ? 'selected' : ''}>Niederlassung</option><option value="ASSIGNEE" ${state.taskSort === 'ASSIGNEE' ? 'selected' : ''}>Zuständigkeit</option><option value="STATUS" ${state.taskSort === 'STATUS' ? 'selected' : ''}>Status</option></select></label>
-		</div>`
+		</div>${summary}`
 	}
 
 	function selectableRecordValues(type, field) {
@@ -164,19 +208,17 @@ export function createRecordsModule(ctx) {
 		const syncState = item.data?.calendarArchive ? ' · aus dem Kalender genommen (Fall abgeschlossen)' : item.data?.nextcloud?.remoteDeletedAt ? ' · in Nextcloud gelöscht, lokal erhalten' : (item.data?.nextcloud?.stored ? ' · Nextcloud synchronisiert' : (item.data?.nextcloud?.syncError ? ' · Synchronisationsfehler' : ''))
 		const assignee = recordAssigneeName(item)
 		const scheduleAssignees = type === 'schedule' ? (item.data?.assignees || []).map((entry) => entry.displayName || entry.uid).filter(Boolean).join(', ') : ''
-		const branch = recordBranch(item)
+		// 0.92.21: Name der Niederlassung statt ihres Schlüssels („MUSTER“); nur bei mehreren Niederlassungen
+		const branchKey = recordBranch(item)
+		const branch = (state.branches || []).length > 1 ? (state.branches.find((entry) => entry.key === branchKey)?.name || branchKey) : ''
 		const scheduleKind = type === 'schedule' ? (item.data?.scheduleKind === 'EXTERNAL_APPOINTMENT' ? 'Externer Fixtermin' : 'Interne Tätigkeit') : ''
 		const actor = item.updatedBy || item.createdBy || ''
-		return `${esc(formatRecordDate(item.date))}${scheduleKind ? ` · ${esc(scheduleKind)}` : ''}${branch ? ` · Niederlassung: ${esc(branch)}` : ''}${type === 'task' && assignee ? ` · Zuständig: ${esc(assignee)}` : ''}${type === 'task' && item.data?.assigneeRole && item.data.assigneeRole !== 'FALLVERANTWORTLICH' ? ` · Rolle: ${esc(DEFAULT_META.roleLabels[item.data.assigneeRole] || item.data.assigneeRole)}${(item.data?.assigneeUids || []).length > 1 ? ` (${item.data.assigneeUids.length} Personen)` : ''}` : ''}${type === 'task' && item.data?.processPhase ? ` · Phase ${Number(item.data.processPhase)}` : ''}${scheduleAssignees ? ` · Zuständig: ${esc(scheduleAssignees)}` : ''}${actor ? ` · Bearbeitet von: ${esc(actor)}` : ''}${syncState}`
+		return `${esc(formatRecordDate(item.date))}${scheduleKind ? ` · ${esc(scheduleKind)}` : ''}${branch ? ` · Niederlassung: ${esc(branch)}` : ''}${type === 'task' && assignee ? ` · Zuständig: ${esc(assignee)}` : ''}${type === 'task' && item.data?.assigneeRole && item.data.assigneeRole !== 'FALLVERANTWORTLICH' ? ` · Rolle: ${esc(DEFAULT_META.roleLabels[item.data.assigneeRole] || item.data.assigneeRole)}${(item.data?.assigneeUids || []).length > 1 ? ` (${item.data.assigneeUids.length} Personen)` : ''}` : ''}${type === 'task' && item.data?.processPhase ? ` · Phase ${Number(item.data.processPhase)} ${esc(phaseName(taskKind(item), item.data.processPhase))}` : ''}${scheduleAssignees ? ` · Zuständig: ${esc(scheduleAssignees)}` : ''}${actor ? ` · Bearbeitet von: ${esc(actor)}` : ''}${syncState}`
 	}
 
+	// 0.92.21: Ortszeit statt abgeschnittenem UTC-Text (local-date.js)
 	function formatRecordDate(value) {
-		const text = String(value || '').trim()
-		if (!text) return 'ohne Datum'
-		const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/)
-		if (!match) return text.replace('T', ' ')
-		const date = `${match[3]}.${match[2]}.${match[1]}`
-		return match[4] ? `${date}, ${match[4]}:${match[5]} Uhr` : date
+		return formatLocalRecordDate(value)
 	}
 
 	function recordBadges(item, type) {
@@ -187,7 +229,8 @@ export function createRecordsModule(ctx) {
 		const priority = String(item.data?.priority || 'NORMAL').toUpperCase()
 		const priorityLabels = { KRITISCH: ['‼', 'Kritisch'], HOCH: ['↑', 'Hoch'], NORMAL: ['–', 'Normal'], NIEDRIG: ['↓', 'Niedrig'] }
 		const [priorityIcon, priorityLabel] = priorityLabels[priority] || ['•', priority]
-		return `<span class="bp-status bp-status-${esc(statusClass)}" aria-label="Status: ${esc(statusLabel)}"><span aria-hidden="true">${esc(statusIcon)}</span> Status: ${esc(statusLabel)}</span>${type === 'task' ? `<span class="bp-priority bp-priority-${esc(priority.toLowerCase())}" aria-label="Priorität: ${esc(priorityLabel)}"><span aria-hidden="true">${esc(priorityIcon)}</span> Priorität: ${esc(priorityLabel)}</span>` : ''}`
+		const origin = type === 'task' ? originTag(item) : ''
+		return `${origin ? `<span class="bp-origin-tag" title="Herkunft: ${esc(origin === 'Ablauf' ? 'aus dem Ablauf' : origin)}">${esc(origin)}</span>` : ''}<span class="bp-status bp-status-${esc(statusClass)}" aria-label="Status: ${esc(statusLabel)}"><span aria-hidden="true">${esc(statusIcon)}</span> Status: ${esc(statusLabel)}</span>${type === 'task' ? `<span class="bp-priority bp-priority-${esc(priority.toLowerCase())}" aria-label="Priorität: ${esc(priorityLabel)}"><span aria-hidden="true">${esc(priorityIcon)}</span> Priorität: ${esc(priorityLabel)}</span>` : ''}`
 	}
 
 	// Kundenwunsch 2026-09-21: Der Fall-Verlauf zeigte bisher pro Eintrag nur den generischen Titel
@@ -266,7 +309,7 @@ export function createRecordsModule(ctx) {
 			const directFiles = unknownFiles.filter((file) => state.showTechnicalFiles || !file.technical).map((file) => ({ id: -Number(file.fileId), caseId: Number(file.caseId), caseNumber: file.caseNumber, title: file.title, date: file.modifiedAt, status: file.status || 'ABLAGE', data: { fileId: file.fileId, documentType: file.documentType, path: file.path, source: file.source, extension: file.extension, mimeType: file.mimeType, readOnly: file.readOnly, technicalLabel: file.technicalLabel || '', notice: file.notice || '' } }))
 			records = [...records, ...directFiles]
 		}
-		return `<div class="bp-page-head"><div><h2>${recordLabels[type]}</h2>${type === 'activity' ? '<p class="bp-muted">Automatisch geführtes, unveränderbares Protokoll der Bearbeitungsschritte.</p>' : ''}</div><div class="bp-head-actions">${type === 'task' ? `<label class="bp-task-filter"><input type="checkbox" id="show-completed-tasks" ${state.showCompletedTasks ? 'checked' : ''}> Erledigte Aufgaben anzeigen</label>` : ''}${type === 'schedule' ? `<label class="bp-task-filter"><input type="checkbox" id="show-completed-schedules" ${state.showCompletedSchedules ? 'checked' : ''}> Erledigte Termine anzeigen</label>` : ''}${type === 'activity' ? `<label class="bp-task-filter"><input type="checkbox" id="show-technical-history" ${state.showTechnicalHistory ? 'checked' : ''}> Technische Einträge anzeigen (${records.filter((item) => item.technical).length})</label>` : ''}${type === 'document' && !caseId ? technicalFilesToggle(technicalFileCount) : ''}${['document', 'activity'].includes(type) ? '' : `<button class="bp-primary" id="new-record" data-record-type="${type}" data-case-id="${caseId}">Neu anlegen</button>`}${['task', 'schedule'].includes(type) ? `<button class="bp-secondary" id="sync-groupware" data-record-type="${type}">Aus Nextcloud aktualisieren</button>` : ''}</div></div>${type === 'task' ? taskToolbar(caseId) : recordToolbar(type, caseId)}<section class="bp-panel bp-record-panel">${recordRows(type, records)}</section>${recordHistoryNotice(type, caseId)}`
+		return `<div class="bp-page-head"><div><h2>${recordLabels[type]}</h2>${type === 'activity' ? '<p class="bp-muted">Automatisch geführtes, unveränderbares Protokoll der Bearbeitungsschritte.</p>' : ''}</div><div class="bp-head-actions">${type === 'task' ? `<label class="bp-task-filter"><input type="checkbox" id="show-completed-tasks" ${state.showCompletedTasks ? 'checked' : ''}> Erledigte Aufgaben anzeigen</label>` : ''}${type === 'schedule' ? `<label class="bp-task-filter"><input type="checkbox" id="show-completed-schedules" ${state.showCompletedSchedules ? 'checked' : ''}> Erledigte Termine anzeigen</label>` : ''}${type === 'activity' ? `<label class="bp-task-filter"><input type="checkbox" id="show-technical-history" ${state.showTechnicalHistory ? 'checked' : ''}> Technische Einträge anzeigen (${records.filter((item) => item.technical).length})</label>` : ''}${type === 'document' && !caseId ? technicalFilesToggle(technicalFileCount) : ''}${['document', 'activity'].includes(type) ? '' : `<button class="bp-primary" id="new-record" data-record-type="${type}" data-case-id="${caseId}">Neu anlegen</button>`}${['task', 'schedule'].includes(type) ? `<button class="bp-secondary" id="sync-groupware" data-record-type="${type}">Aus Nextcloud aktualisieren</button>` : ''}</div></div>${type === 'task' ? taskToolbar(caseId, records) : recordToolbar(type, caseId)}<section class="bp-panel bp-record-panel">${recordRows(type, records)}</section>${recordHistoryNotice(type, caseId)}`
 	}
 
 	// 0.92.10: Ohne Fallbezug lädt die App abgeschlossene Aufgaben/Termine nur aus den letzten 90 Tagen (Startzeit).
@@ -340,7 +383,7 @@ export function createRecordsModule(ctx) {
 		}
 		const now = new Date(); const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`
 		// 0.90.5: Statt 00:00 Uhr beginnen neue Termine mit dem Arbeitsbeginn, Aufgaben sind zum Arbeitsende fällig (Customizing → Terminplanung).
-		const defaultDate = ['task','schedule'].includes(type) ? `${today}T${defaultTime(type, state.scheduling)}` : ''
+		const defaultDate = ['task','schedule'].includes(type) ? defaultDateTime(type, state.scheduling, now) : '' // 0.92.21: Termine nicht in der Vergangenheit vorschlagen
 		const selectedCaseId = Number(item?.caseId || caseId || 0)
 		const selectedCase = state.cases.find((entry) => Number(entry.id) === selectedCaseId)
 		const linkedCase = item?.caseNumber || selectedCase?.caseNumber || (caseId && state.currentCase?.id === caseId ? state.currentCase.caseNumber : '')
@@ -354,7 +397,7 @@ export function createRecordsModule(ctx) {
 		const assigneeField = type === 'task' ? `<label>Zuständig<select name="assigneeUid" required>${assigneeOptions(assigneeUid)}</select></label>` : (type === 'schedule' ? `<fieldset class="bp-member-picker bp-schedule-people" id="schedule-people"><legend>Mitarbeitende</legend>${(state.team.members||[]).map((member)=>`<div class="bp-availability-row"><label class="bp-inline-check"><input type="checkbox" name="assigneeUids" value="${esc(member.uid)}" ${scheduleAssignees.has(member.uid)?'checked':''}> <span>${esc(member.displayName||member.uid)} <small>${esc(member.uid)}</small></span></label><span data-availability-uid="${esc(member.uid)}"></span></div>`).join('')}<small class="bp-muted">Die Termine erscheinen in den persönlichen Kalendern der gewählten Personen.</small></fieldset>` : '')
 		const configuredTypes=(state.scheduling?.types||[]).map((entry)=>({...entry,label:entry.name,title:entry.name,appointmentCategory:entry.name,source:'CONFIGURATION'}));const availableScheduleTypes=[...configuredTypes,...(state.schedulePresets||[]).filter((preset)=>!configuredTypes.some((entry)=>entry.key===preset.key))]
 		const schedulePresetOptions = availableScheduleTypes.map((entry) => `<option value="${esc(entry.key)}" ${entry.key === (baseData.scheduleTypeKey||baseData.schedulePresetKey) ? 'selected' : ''}>${esc(entry.label||entry.name)}</option>`).join('')
-		const externalContacts = (state.records.contact || []).slice().sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'))
+		const externalContacts = (state.records.contact || []).filter((contact) => contact.data?.source !== 'nextcloud-group').slice().sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'))
 		const externalContactSuggestions = externalContacts.map((contact) => `<option value="${esc(contact.title)}">${esc(contact.data?.categories || 'Kontakt')}</option>`).join('')
 		const externalParticipantsValue = baseData.externalParticipants || [
 			...(baseData.externalContacts || []).map((entry) => entry.title),
@@ -573,6 +616,8 @@ export function createRecordsModule(ctx) {
 					if (saved.process?.ceremonyAdopted && urls?.cases) { try { state.currentCase = await api(`${urls.cases}/${state.currentCase.id}`, { feedback: false }) } catch (_) { /* Anzeige bleibt bis zum nächsten Laden */ } }
 					await ctx.loadProcess?.(state.currentCase.id)
 					if (type === 'schedule') await loadRecordType('task', state.currentCase.id)
+					// 0.92.21: Prozessqualität (z. B. „Mindestens ein externer Termin“) sofort aktualisieren, nicht erst nach dem Neuladen
+					try { state.caseCompleteness = await api(`${ctx.apiBase}/cases/${state.currentCase.id}/completeness`, { feedback: false }) } catch (_) { /* Anzeige bleibt bis zum nächsten Laden */ }
 				}
 				render()
 				if (saved.process?.ceremonyAdopted) notifySuccess('Fallmerkmal „Trauerfeier“ auf „ja“ gesetzt – der Fall hat jetzt einen bestätigten Trauerfeier-Termin.')

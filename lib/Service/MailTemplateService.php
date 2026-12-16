@@ -172,7 +172,7 @@ class MailTemplateService {
 				break;
 			}
 		}
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		$case = ['id' => 0, 'caseNumber' => '2026-0001', 'firstName' => 'Margarete', 'lastName' => 'Beispiel', 'branch' => $branch, 'masterData' => [
 			'order_client_salutation' => 'Frau', 'order_client_first_name' => 'Erika', 'order_client_name' => 'Muster', 'order_client_email' => 'erika.muster@example.org',
 			'order_number' => 'A-2026-0001', 'order_date' => $today, 'kva_number' => 'KVA-2026-0001', 'kva_date' => $today, 'kva_valid_until' => date('Y-m-d', strtotime('+14 days')), 'payment_method' => 'TRANSFER',
@@ -244,11 +244,11 @@ class MailTemplateService {
 		];
 		if ($key === 'ORDER') {
 			$values['{{document.number}}'] = (string)($context['documentNumber'] ?? '') ?: ($value('order_number') ?: CaseKinds::orderDocumentNumber((string)($case['caseNumber'] ?? '')));
-			$values['{{document.date}}'] = self::date((string)($context['documentDate'] ?? '') ?: ($value('order_date') ?: date('Y-m-d')));
+			$values['{{document.date}}'] = self::date((string)($context['documentDate'] ?? '') ?: ($value('order_date') ?: LocalTime::today()));
 			$values['{{mail.withdrawal_enclosure}}'] = !empty($context['withdrawalEnclosure']) ? self::WITHDRAWAL_ENCLOSURE : '';
 		} elseif ($key === 'QUOTE') {
 			$values['{{document.number}}'] = (string)($context['documentNumber'] ?? '') ?: ($value('kva_number') ?: $value('order_number'));
-			$values['{{document.date}}'] = self::date((string)($context['documentDate'] ?? '') ?: ($value('kva_date') ?: date('Y-m-d')));
+			$values['{{document.date}}'] = self::date((string)($context['documentDate'] ?? '') ?: ($value('kva_date') ?: LocalTime::today()));
 			$validUntil = self::date($value('kva_valid_until'));
 			$values['{{quote.validity_sentence}}'] = $validUntil !== '' ? ' Er gilt bis zum ' . $validUntil . '.' : '';
 		} else {
@@ -267,7 +267,7 @@ class MailTemplateService {
 		};
 		$payment = json_decode((string)($invoice['payment_snapshot'] ?? ''), true);
 		$payment = is_array($payment) ? $payment : [];
-		$created = substr((string)($invoice['created_at'] ?? ''), 0, 10) ?: date('Y-m-d');
+		$created = substr((string)($invoice['created_at'] ?? ''), 0, 10) ?: LocalTime::today();
 		$termDays = (int)($payment['paymentTermDays'] ?? $branch['paymentTermDays'] ?? 14);
 		$due = (new \DateTimeImmutable($created))->modify('+' . max(0, $termDays) . ' days')->format('d.m.Y');
 		$sentence = '';

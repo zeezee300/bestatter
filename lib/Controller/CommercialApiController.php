@@ -117,6 +117,54 @@ class CommercialApiController extends ApiController {
 		return new DataResponse($result, 201);
 	}
 
+	/**
+	 * 0.92.19: Vorschau einer neuen Teil- oder Schlussrechnung vor dem Anlegen (Daten wie createInvoice).
+	 * Liefert Positionen, Summen und Hinweise; legt nichts an und vergibt keine Rechnungsnummer.
+	 */
+	#[NoAdminRequired]
+	public function previewInvoice(int $caseId, string $data = '{}'): DataResponse {
+		$preview = $this->commercial->previewInvoice($caseId, json_decode($data, true, 512, JSON_THROW_ON_ERROR));
+		$response = new DataResponse(self::previewSummary($preview));
+		$response->addHeader('Cache-Control', 'no-store');
+		return $response;
+	}
+
+	/** 0.92.19: Dieselbe Vorschau als PDF aus der Rechnungsvorlage (Platzhalter statt Nummer, ohne Zahlcode). */
+	#[NoAdminRequired]
+	public function previewInvoicePdf(int $caseId, string $data = '{}'): DataDownloadResponse {
+		$preview = $this->commercial->previewInvoice($caseId, json_decode($data, true, 512, JSON_THROW_ON_ERROR));
+		$pdf = $this->documents->previewInvoiceDocumentPdf($this->caseService->getCase($caseId), $preview['invoice'], true);
+		$response = new DataDownloadResponse($pdf['content'], $pdf['fileName'], 'application/pdf');
+		$response->addHeader('Cache-Control', 'no-store');
+		return $response;
+	}
+
+	/** Nur, was der Vorschaubereich braucht: Positionen, Steuersätze, Summen, Hinweise. */
+	private static function previewSummary(array $preview): array {
+		$invoice = $preview['invoice'];
+		$vat = [];
+		$passThrough = 0;
+		foreach ($invoice['items'] as $item) {
+			if ($item['positionType'] === 'DP') {
+				$passThrough += (int)$item['grossCents'];
+				continue;
+			}
+			$rate = (int)$item['vatRate'];
+			$vat[$rate] ??= ['rate' => $rate, 'netCents' => 0, 'vatCents' => 0];
+			$vat[$rate]['netCents'] += (int)$item['netCents'];
+			$vat[$rate]['vatCents'] += (int)$item['vatCents'];
+		}
+		krsort($vat);
+		return [
+			'invoiceNumber' => $invoice['invoiceNumber'], 'invoiceType' => $invoice['invoiceType'], 'invoiceTypeLabel' => $invoice['invoiceTypeLabel'],
+			'invoiceSequence' => $invoice['invoiceSequence'], 'priorGrossCents' => $invoice['priorGrossCents'],
+			'servicePeriodFrom' => $invoice['servicePeriodFrom'], 'servicePeriodTo' => $invoice['servicePeriodTo'],
+			'recipient' => $invoice['recipient'], 'totals' => $invoice['totals'], 'vat' => array_values($vat), 'passThroughCents' => $passThrough,
+			'items' => array_map(static fn (array $item): array => array_intersect_key($item, array_flip(['caseServiceId', 'positionLabel', 'description', 'quantity', 'unit', 'unitPriceCents', 'vatRate', 'netCents', 'grossCents', 'positionType', 'packageTitle'])), $invoice['items']),
+			'billingResult' => (string)($preview['check']['result'] ?? 'OK'), 'notices' => $preview['notices'],
+		];
+	}
+
 	#[NoAdminRequired]
 	public function transitionInvoice(int $id, string $status = '', string $reason = ''): DataResponse {
 		$result = $this->commercial->transitionInvoice($id, $status, $reason);

@@ -95,6 +95,8 @@ Für Herausgeber: `node tools/release/update-keys.mjs neu <ordner-außerhalb-des
 
 Nach der Aktivierung führt ein eigener Einrichtungsassistent (Navigation → Einstellungen → Administration → Ersteinrichtung) durch Benutzergruppen, Niederlassungen und weitere Pflichteinstellungen und zeigt jederzeit, welche Punkte für den produktiven Einsatz noch offen sind. Leistungskatalog, Ablaufvorlagen, Marker-Vorschläge und Auftragsformulare gehören nicht zum App-Paket: Eine neue Installation startet leer und erhält diese Inhalte über ein Einrichtungspaket (Administration → Einrichtungspaket).
 
+**Testbetrieb und Produktivbetrieb (ab 0.92.17):** Eine neu installierte App arbeitet im Testbetrieb: E-Mails der App gehen nur an die eigene Adresse der angemeldeten Person (Betreff mit „[TEST]“), erzeugte Dokumente tragen die Kennzeichnung „Testumgebung – Musterdokument“, DATEV-Exporte beginnen mit `TEST_`, KI-Dienste laufen nur nach Freigabe in der `config.php`. Drucken bleibt möglich. Sind Einrichtung und Probefall abgeschlossen, führt die Bestatter-Administration unter Administration → Systemprüfung → Betriebsmodus den Produktivstart aus: Er sichert und entfernt die Testdaten (Fälle, Rechnungen, Abmeldungen, Termine, Protokoll; Nummernkreise beginnen neu), behält Einstellungen und Stammdaten und schaltet den Versand an echte Empfänger frei. Bestehende Installationen bleiben beim Update im Produktivbetrieb.
+
 ## CLI-Kommandos (`occ`)
 
 | Kommando | Zweck |
@@ -114,6 +116,7 @@ Nach der Aktivierung führt ein eigener Einrichtungsassistent (Navigation → Ei
 | `occ bestatter:labels [--activate=all\|KEY,…]` | Marker auflisten bzw. mitgelieferte Marker aktivieren (z. B. auf Testinstallationen). |
 | `occ bestatter:storage-migrate --account=…` | Zieht persönliche Ablagen in die zentrale Fallablage um. |
 | `occ bestatter:case-folder-rename <ordner> <name>` | Benennt einen Unterordner in allen Fallakten um. |
+| `occ bestatter:operating-mode [test\|production]` | Zeigt den Betriebsmodus; `production` führt den Produktivstart aus (Testdaten sichern und entfernen), `test` schaltet zurück in den Testbetrieb (Daten bleiben). |
 | `occ bestatter:development-reset` | Setzt Testdaten zurück; läuft nur nach `occ config:app:set bestatter development_reset_enabled --value=yes`. |
 
 Alle datenverändernden Kommandos zeigen ohne weitere Angaben nur eine Vorschau und verlangen `--execute` sowie einen Bestätigungscode.
@@ -136,6 +139,13 @@ Konfigurationswerte liegen als App-Config in der Nextcloud-Datenbank (`occ confi
 
 - `development_reset_enabled` – muss explizit auf `yes` gesetzt sein, damit `occ bestatter:development-reset` überhaupt läuft.
 - `update_check_enabled` – `0` schaltet die tägliche Prüfung auf neue Versionen aus (Standard: an).
+- `operating_mode` – `test` oder `production` (Betriebsmodus; fehlt der Wert, gilt der Testbetrieb). Umstellen über den Produktivstart bzw. `occ bestatter:operating-mode`, nicht direkt.
+- `test_mode_mark_documents` – `no` schaltet die Kennzeichnung erzeugter Dokumente im Testbetrieb aus (Standard: an).
+
+In der `config.php` der Nextcloud (nur Serverbetreiber):
+
+- `'bestatter.operating_mode_locked' => true` – legt die Instanz auf den Testbetrieb fest (z. B. Testinstanzen); der Produktivstart ist dann gesperrt.
+- `'bestatter.test_mode_ai' => true` – erlaubt KI-Dienste (Spracherkennung, Texterkennung, Chat der Bedienhilfe) auch im Testbetrieb.
 
 Fachliche Einstellungen (Rechnungs- und Fallnummern, Buchhaltungsexport, Installationsparameter, Sicherungszeitplan) werden in der App unter **Einstellungen → Administration** gepflegt; sie liegen ebenfalls in der Datenbank und sind in jeder Sicherung enthalten.
 
@@ -152,7 +162,7 @@ pnpm run dev       # Entwicklungs-Build ohne Minifizierung
 pnpm run watch     # Entwicklungs-Build mit automatischem Rebuild bei Änderungen
 ```
 
-Frontend-Quelldateien liegen unter `src/` (Einstiegspunkt `src/main.js`, Module unter `src/modules/`); `js/main.js` ist ein generiertes Build-Artefakt, wird aber eingecheckt (die CI prüft, dass es zu `src/` passt).
+Frontend-Quelldateien liegen unter `src/` (Einstiegspunkt `src/main.js`, Grundgerüst unter `src/app/`, Fachmodule unter `src/modules/`); `js/main.js` ist ein generiertes Build-Artefakt, wird aber eingecheckt (die CI prüft, dass es zu `src/` passt).
 
 Die PHP-Laufzeitabhängigkeiten (`vendor/`, u. a. für ZUGFeRD und QR-Code) sind nicht Teil dieses Repositorys – für eine lokale Entwicklungsumgebung einmalig `composer install` ausführen. Das Installationspaket enthält `vendor/` fertig gebaut.
 

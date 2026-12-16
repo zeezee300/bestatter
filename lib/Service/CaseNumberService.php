@@ -89,7 +89,7 @@ class CaseNumberService {
 			}
 		}
 		$example = $example !== '' ? $example : 'HB';
-		$year = date('Y');
+		$year = LocalTime::today('Y');
 		return [
 			'settings' => $settings,
 			'layouts' => self::LAYOUTS,

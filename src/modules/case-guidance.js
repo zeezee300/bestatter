@@ -94,6 +94,7 @@ export function createCaseGuidance(ctx) {
 			if (!view) return
 			indicator.dataset.state = view.state
 			indicator.querySelector('.bp-case-save-text').textContent = view.text
+			indicator.title = view.text // 0.92.21: lange Hinweise gekürzt anzeigen, vollständig als Tooltip
 			const open = indicator.querySelector('[data-save-indicator-open]')
 			const tab = view.source ? SAVE_SOURCES[view.source]?.tab : ''
 			open.hidden = !(view.state === 'error' && tab && tab !== state.caseTab)

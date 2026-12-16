@@ -186,7 +186,7 @@
 	border-radius: 12px;
 	scrollbar-width: thin;
 }
-#bestatter-app .bp-master-subtabs { position: sticky; top: 0; z-index: 3; }
+#bestatter-app .bp-master-subtabs { position: sticky; top: 0; z-index: 3; background: var(--color-main-background, #fff); box-shadow: 0 6px 12px -10px rgba(16,44,59,.35); } /* 0.92.21: deckend, kein durchscheinender Text */
 #bestatter-app .bp-master-form {
 	display: grid;
 	gap: 16px;
@@ -2143,7 +2143,7 @@ body[data-themes*="dark"] #bestatter-app .bp-label-c-mauve { --bp-label-bg: #722
 #bestatter-app .bp-record-panel b { overflow-wrap: anywhere; }
 /* schmale Kopfzeile beim Scrollen (Fall, Bereich, Speicherstatus) – nimmt keinen Platz im Seitenfluss ein */
 #bestatter-app .bp-case-sticky { position: sticky; top: 0; z-index: 25; height: 0; }
-#bestatter-app .bp-case-stickybar { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 7px 12px; border: 1px solid var(--bp-line); border-radius: 0 0 12px 12px; background: rgba(255,255,255,.97); box-shadow: 0 6px 18px rgba(16,44,59,.12); font-size: 14px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity .15s ease, transform .15s ease, visibility .15s; }
+#bestatter-app .bp-case-stickybar { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 7px 12px; border: 1px solid var(--bp-line); border-radius: 0 0 12px 12px; background: var(--color-main-background, #fff); box-shadow: 0 6px 18px rgba(16,44,59,.12); font-size: 14px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity .15s ease, transform .15s ease, visibility .15s; }
 #bestatter-app .bp-case-sticky.is-visible .bp-case-stickybar { opacity: 1; visibility: visible; transform: none; }
 #bestatter-app .bp-case-sticky-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 #bestatter-app .bp-case-sticky-title small { color: var(--bp-muted); }
@@ -2650,3 +2650,223 @@ html.bp-signing #header { visibility: hidden; }
 #bestatter-app .bp-app-update-notice { display: grid; gap: 10px; margin-bottom: 16px; }
 #bestatter-app .bp-warning.bp-app-update-security { border-left: 4px solid var(--color-error, #c62828); background: var(--color-error-hover, #fdecea); color: var(--color-error-text, #8b1a1a); }
 #bestatter-app #app-update pre.bp-code { white-space: pre-wrap; overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--color-background-dark, #f2f2f2); font-size: 12px; line-height: 1.5; }
+/* 0.92.17: Betriebsmodus – Hinweisleiste „Testbetrieb“, Hinweise in Versanddialogen, Abschnitt in der Systemprüfung */
+#bestatter-app .bp-main-notices { display: grid; }
+#bestatter-app .bp-main.bp-main-with-notice > .bp-main-notices > .bp-warning { border-radius: 0; margin: 0; }
+#bestatter-app .bp-test-mode-banner { margin: 0; padding: 8px 12px; background: repeating-linear-gradient(135deg, #fff4d6, #fff4d6 14px, #ffefc2 14px, #ffefc2 28px); color: #6b3d00; border-bottom: 2px solid #e0a100; font-size: 13px; line-height: 1.45; }
+#bestatter-app .bp-test-mode-banner b { color: #8a4b08; }
+#bestatter-app .bp-test-mode-banner .bp-link-button { color: #6b3d00; text-decoration: underline; }
+#bestatter-app .bp-warning.bp-test-mode-mail { border-left: 4px solid #e0a100; }
+#bestatter-app .bp-test-mode-hint { display: block; color: var(--color-warning-text, #8a4b08); }
+#bestatter-app #operating-mode .bp-test-mode-rules { margin: 8px 0 12px 18px; list-style: disc; }
+#bestatter-app .bp-test-mode-checks { display: grid; gap: 6px; margin: 4px 0 12px; padding: 0; list-style: none; }
+#bestatter-app .bp-test-mode-check { padding: 6px 10px; border-radius: 6px; border-left: 4px solid var(--color-success, #2e7d32); background: var(--color-background-hover, #f5f5f5); }
+#bestatter-app .bp-test-mode-check small { display: block; color: var(--color-text-maxcontrast, #6b6b6b); }
+#bestatter-app .bp-test-mode-check-warn { border-left-color: #e0a100; }
+#bestatter-app .bp-test-mode-check-error { border-left-color: var(--bp-danger); }
+@media print { #bestatter-app .bp-test-mode-banner { display: none !important; } }
+
+/* 0.92.18: Wertelisten und Abläufe – Liste links und Bearbeitung rechts sind getrennte Bereiche mit eigener Bildlaufleiste.
+   Vorher lief beides im gemeinsamen Bildlauf der Tafel (.bp-custom-table); nach der Wahl einer weiter unten stehenden Liste
+   zeichnete die App neu und die Tafel stand wieder am Anfang. Die Position der Liste hält render() (data-keep-scroll). */
+@media (min-width: 681px) {
+	#bestatter-app .bp-split-panel { display: flex; flex-direction: column; overflow: hidden; }
+	#bestatter-app .bp-split-panel > * { flex: 0 0 auto; }
+	#bestatter-app .bp-split-panel > .bp-value-list-workspace { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+	#bestatter-app .bp-split-panel > .bp-value-list-workspace > :is(.bp-value-list-nav, .bp-value-list-editor) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+	#bestatter-app .bp-split-panel .bp-value-list-nav { grid-auto-rows: max-content; }
+}
+
+/* 0.92.18: Übersicht der Fallakte – „Fall auf einen Blick“ und Aufgaben in Kurzform */
+#bestatter-app .bp-glance { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+#bestatter-app .bp-glance-card { min-width: 0; padding: 12px 16px; background: var(--bp-surface); border: 1px solid var(--bp-line); border-radius: 16px; box-shadow: 0 8px 24px rgba(16,44,59,.055); }
+#bestatter-app .bp-glance-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+#bestatter-app .bp-glance-head h3 { flex: 1; margin: 0; font-size: 1rem; }
+#bestatter-app .bp-glance-head .bp-icon-button { width: 28px; height: 28px; min-height: 28px; font-size: 18px; }
+#bestatter-app .bp-glance-warning { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #fdecc8; color: #7a4a00; font-weight: 700; font-size: 13px; cursor: help; }
+#bestatter-app .bp-glance-name { margin: 0; font-weight: 700; }
+#bestatter-app .bp-glance-card > .bp-muted { margin: 0 0 4px; }
+/* 0.92.19: Nextcloud setzt für dl/dt/dd je 12px Innenabstand – in den Karten zurücknehmen, Zeilen enger */
+#bestatter-app .bp-glance dl { margin: 4px 0 0; padding: 0; }
+#bestatter-app .bp-glance-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 3px 0; border-top: 1px solid var(--bp-line); font-size: .93rem; line-height: 1.35; }
+#bestatter-app .bp-glance-row dt { padding: 0; color: var(--bp-muted); white-space: nowrap; }
+#bestatter-app .bp-glance-row dd { margin: 0; padding: 0; text-align: right; overflow-wrap: anywhere; }
+#bestatter-app .bp-glance-tasks ul { list-style: none; margin: 8px 0; padding: 0; }
+#bestatter-app .bp-glance-task { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--bp-line); }
+#bestatter-app .bp-glance-task .bp-link-button { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bestatter-app .bp-glance-task > span { white-space: nowrap; font-size: .86rem; }
+#bestatter-app .bp-glance-initials { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--bp-soft); font-size: .72rem; font-weight: 700; }
+#bestatter-app .bp-case-summary .bp-glance-tasks { grid-column: span 2; }
+@media (max-width: 1199px) { #bestatter-app .bp-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { #bestatter-app .bp-glance { grid-template-columns: 1fr; } #bestatter-app .bp-case-summary .bp-glance-tasks { grid-column: auto; } }
+
+/* 0.92.18: Stammdaten – Geburtsregisternummer unter „Geburt“ */
+#bestatter-app .bp-register-number { margin: 10px 0 0; }
+
+/* 0.92.18: Dokumente – gegliederte Liste (Offen, Erstellt, Eingegangen, Rechnungen), kompakte Zeilen */
+#bestatter-app .bp-doc-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+#bestatter-app .bp-doc-toolbar input[type="search"] { flex: 1 1 260px; max-width: 420px; }
+#bestatter-app .bp-doc-panel { margin: 0 0 10px; padding: 10px 14px; background: var(--bp-surface); border: 1px solid var(--bp-line); border-radius: 12px; }
+#bestatter-app .bp-doc-panel > summary { cursor: pointer; font-weight: 700; }
+#bestatter-app .bp-doc-panel[open] > summary { margin-bottom: 10px; }
+#bestatter-app .bp-doc-panel .bp-field-section { margin: 0; border: 0; box-shadow: none; padding: 0; }
+#bestatter-app .bp-doc-template-list { display: grid; gap: 6px; }
+#bestatter-app .bp-doc-template { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--bp-line); }
+#bestatter-app .bp-doc-template small { display: block; color: var(--bp-muted); }
+#bestatter-app .bp-doc-groups { display: grid; gap: 14px; margin: 14px 0; }
+#bestatter-app .bp-doc-group { padding: 12px 16px; background: var(--bp-surface); border: 1px solid var(--bp-line); border-radius: 16px; }
+#bestatter-app .bp-doc-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 6px; }
+#bestatter-app .bp-doc-group-head h3 { margin: 0; font-size: 1rem; }
+#bestatter-app .bp-doc-group-head .bp-technical-toggle, #bestatter-app .bp-doc-group-head button { margin-left: auto; }
+#bestatter-app .bp-doc-item { border-top: 1px solid var(--bp-line); }
+#bestatter-app .bp-doc-item:first-of-type { border-top: 0; }
+#bestatter-app .bp-doc-expected { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+#bestatter-app .bp-doc-expected .bp-record-content { flex: 1; min-width: 0; }
+#bestatter-app .bp-doc-expected.is-overdue small { color: var(--color-warning-text, #8a4b08); }
+#bestatter-app .bp-status-warning { background: #fdecc8; color: #7a4a00; }
+#bestatter-app .bp-doc-group .bp-document-output { grid-template-columns: 48px minmax(0, 1fr) auto; padding: 8px 0; border: 0; box-shadow: none; background: transparent; }
+#bestatter-app .bp-doc-group .bp-document-thumb { width: 48px; height: 60px; min-height: 0; }
+#bestatter-app .bp-doc-group .bp-document-location { display: none; }
+/* 0.92.19: Vorschau der Rechnung neben dem Formular „Teilrechnung/Schlussrechnung vorbereiten“ */
+#bestatter-app .bp-modal > .bp-invoice-draft.bp-invoice-draft-with-preview { width: min(1600px,calc(100vw - 24px)) !important; max-height: calc(100vh - 24px); }
+#bestatter-app .bp-invoice-draft .bp-panel-head { align-items: flex-start; }
+#bestatter-app .bp-modal label.bp-invoice-preview-toggle { flex: 0 0 auto; align-self: flex-start; margin-left: auto; font-weight: 600; white-space: nowrap; }
+#bestatter-app .bp-invoice-draft .bp-panel-head > div { flex: 1 1 520px; }
+#bestatter-app .bp-invoice-draft-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; min-height: 0; }
+#bestatter-app .bp-invoice-draft-main { display: grid; gap: 13px; align-content: start; min-width: 0; }
+#bestatter-app .bp-invoice-draft-with-preview .bp-invoice-draft-body { grid-template-columns: minmax(0,7fr) minmax(360px,5fr); }
+#bestatter-app .bp-invoice-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--bp-line); border-radius: 12px; background: var(--bp-surface, #f7f9fa); }
+#bestatter-app .bp-invoice-preview[hidden] { display: none; }
+#bestatter-app .bp-invoice-preview-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+#bestatter-app .bp-invoice-preview-head [data-preview-refresh] { margin-left: auto; }
+#bestatter-app .bp-invoice-preview-figures { display: grid; gap: 6px; }
+#bestatter-app .bp-invoice-preview-figures p { margin: 0; }
+#bestatter-app .bp-invoice-preview-totals { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+#bestatter-app .bp-invoice-preview-totals > div { display: flex; justify-content: space-between; gap: 12px; }
+#bestatter-app .bp-invoice-preview-total { padding-top: 4px; border-top: 1px solid var(--bp-line); font-weight: 750; }
+#bestatter-app .bp-invoice-preview-figures details table { font-size: .92em; }
+#bestatter-app .bp-invoice-preview-sheet { position: relative; display: grid; flex: 1 1 auto; min-height: 520px; overflow: hidden; border: 1px solid var(--bp-line); border-radius: 10px; background: #e6ebed; }
+#bestatter-app .bp-invoice-preview-sheet iframe { width: 100%; height: 100%; min-height: 520px; border: 0; background: #fff; }
+#bestatter-app .bp-invoice-preview-sheet iframe[hidden] { display: none; }
+#bestatter-app .bp-invoice-preview-sheet > .bp-empty, #bestatter-app .bp-invoice-preview-sheet > .bp-error { align-self: center; justify-self: center; margin: 16px; }
+#bestatter-app .bp-invoice-preview .bp-warning ul { margin: 4px 0 0 18px; padding: 0; }
+@media (max-width: 1100px) { #bestatter-app .bp-invoice-draft-with-preview .bp-invoice-draft-body { grid-template-columns: minmax(0,1fr); } #bestatter-app .bp-invoice-preview-sheet, #bestatter-app .bp-invoice-preview-sheet iframe { min-height: 420px; } }
+/* 0.92.19: Dokumentliste im Fall – kompakte Zeilen mit Symbolknöpfen (Vorschau, Herunterladen, E-Mail, Drucken, ⋮) */
+#bestatter-app .bp-doc-group { padding: 0; overflow: visible; }
+#bestatter-app .bp-doc-group-head { margin: 0; padding: 8px 14px; background: var(--bp-soft, #eef4f5); border-bottom: 1px solid var(--bp-line); border-radius: 16px 16px 0 0; }
+#bestatter-app .bp-doc-group > .bp-empty { margin: 0; padding: 8px 14px; }
+#bestatter-app .bp-doc-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 150px 140px 172px; align-items: center; gap: 10px; min-height: 38px; padding: 4px 14px; }
+#bestatter-app .bp-doc-row-icon { display: inline-flex; color: var(--bp-muted); }
+#bestatter-app .bp-doc-row .bp-action-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#bestatter-app .bp-doc-row-name { min-width: 0; }
+#bestatter-app .bp-doc-row-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#bestatter-app .bp-doc-row-name small { display: block; font-size: 12px; }
+#bestatter-app .bp-doc-row .bp-status { justify-self: start; min-height: 22px; padding: 1px 9px; font-weight: 600; }
+#bestatter-app .bp-status-ok { background: #dcfce7; color: #166534; }
+#bestatter-app .bp-status-info { background: #e0f2fe; color: #075985; }
+#bestatter-app .bp-doc-row-kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bestatter-app .bp-doc-row-meta { color: var(--bp-muted); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bestatter-app .bp-doc-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+#bestatter-app .bp-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 32px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; color: var(--bp-text, #1f2d33); cursor: pointer; }
+#bestatter-app .bp-icon-action:hover, #bestatter-app .bp-icon-action:focus-visible { background: var(--bp-soft, #eef4f5); }
+#bestatter-app .bp-icon-action.is-empty { cursor: default; background: transparent; }
+#bestatter-app .bp-doc-more { position: relative; }
+#bestatter-app .bp-doc-more > summary { list-style: none; }
+#bestatter-app .bp-doc-more > summary::-webkit-details-marker { display: none; }
+#bestatter-app .bp-doc-menu { position: absolute; right: 0; top: 34px; z-index: 20; display: grid; min-width: 240px; padding: 6px; background: #fff; border: 1px solid var(--bp-line); border-radius: 10px; box-shadow: 0 12px 32px rgba(16,44,59,.18); }
+#bestatter-app .bp-doc-menu button { justify-content: flex-start; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-weight: 500; }
+#bestatter-app .bp-doc-menu button:hover { background: var(--bp-soft, #eef4f5); }
+#bestatter-app .bp-doc-expected .bp-doc-row-actions .bp-link-button { font-weight: 600; }
+@media (max-width: 900px) { #bestatter-app .bp-doc-row { grid-template-columns: 20px minmax(0, 1fr) auto; } #bestatter-app .bp-doc-row-meta { display: none; } #bestatter-app .bp-doc-row-actions { grid-column: 2 / -1; justify-content: flex-start; } }
+/* 0.92.19: Bestattungsvarianten als Spaltenansicht (Bestattungsart › Unterauswahl 1 › 2 …) mit Bereich für die gewählte Variante */
+#bestatter-app .bp-variant-editor { display: grid; gap: 12px; }
+#bestatter-app .bp-variant-editor > p { margin: 0; }
+#bestatter-app .bp-variant-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+#bestatter-app .bp-variant-column { display: flex; flex-direction: column; min-width: 0; background: var(--bp-surface); border: 1px solid var(--bp-line); border-radius: 12px; padding: 8px; }
+#bestatter-app .bp-variant-column h4 { margin: 2px 6px 6px; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bp-muted); }
+#bestatter-app .bp-variant-entries { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
+#bestatter-app .bp-variant-entry { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+#bestatter-app .bp-variant-entry.is-selected { background: #e0f2fe; }
+#bestatter-app .bp-variant-entry.is-drag-target { outline: 2px dashed #7dd3fc; }
+#bestatter-app .bp-variant-entry.is-dragging { opacity: .5; }
+#bestatter-app .bp-variant-handle { width: 22px; min-width: 22px; min-height: 30px; padding: 0; border: 0; background: transparent; color: var(--bp-muted); cursor: grab; }
+#bestatter-app .bp-variant-select { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-weight: 500; cursor: pointer; }
+#bestatter-app .bp-variant-select:hover { background: var(--bp-soft, #eef4f5); }
+#bestatter-app .bp-variant-entry.is-selected .bp-variant-select { color: #075985; font-weight: 600; }
+#bestatter-app .bp-variant-label { flex: 1; min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+#bestatter-app .bp-variant-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--bp-soft, #eef4f5); color: var(--bp-muted); font-size: 12px; text-align: center; }
+#bestatter-app .bp-variant-arrow { color: var(--bp-muted); font-size: 1.1rem; }
+#bestatter-app .bp-variant-dot { display: inline-block; flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+#bestatter-app .bp-variant-dot.is-fire { background: #7c3aed; }
+#bestatter-app .bp-variant-dot.is-earth { background: #16a34a; }
+#bestatter-app .bp-variant-dot.is-open { background: #f59e0b; }
+#bestatter-app .bp-variant-legend { margin: -4px 0 0; font-size: .85rem; }
+#bestatter-app .bp-variant-path { margin: 0 0 2px; font-size: .85rem; }
+#bestatter-app .bp-variant-empty { padding: 6px 8px; color: var(--bp-muted); font-size: .9rem; }
+#bestatter-app .bp-variant-add { align-self: flex-start; margin-top: auto; }
+#bestatter-app .bp-variant-detail { padding: 14px 16px; background: var(--bp-surface); border: 1px solid var(--bp-line); border-radius: 12px; }
+#bestatter-app .bp-variant-detail .bp-panel-head { margin-bottom: 8px; }
+#bestatter-app .bp-variant-detail h4 { margin: 0; font-size: 1.05rem; }
+#bestatter-app .bp-variant-inherited span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
+#bestatter-app .bp-variant-inherited p { margin: 6px 0 0; }
+#bestatter-app .bp-variant-usage { margin: 10px 0 4px; }
+#bestatter-app .bp-variant-technical { margin: 6px 0 10px; }
+#bestatter-app .bp-variant-technical summary { cursor: pointer; color: var(--bp-muted); }
+#bestatter-app .bp-variant-blocker { margin: 8px 0 0; }
+#bestatter-app .bp-variant-detail [aria-disabled="true"] { opacity: .5; cursor: default; }
+#bestatter-app .bp-variant-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* 0.92.20: Aufgabenliste – Fälligkeit als Chips, Trefferzahl mit „Filter zurücksetzen“, Herkunft je Zeile */
+#bestatter-app .bp-due-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+#bestatter-app .bp-due-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 12px; border: 1px solid var(--bp-line); border-radius: 999px; background: var(--bp-surface); color: var(--bp-text, #1f2d33); font-weight: 500; cursor: pointer; }
+#bestatter-app .bp-due-chip b { font-weight: 700; }
+#bestatter-app .bp-due-chip:hover { background: var(--bp-soft, #eef4f5); }
+#bestatter-app .bp-due-chip.is-selected { background: #e0f2fe; border-color: #7dd3fc; color: #075985; }
+#bestatter-app .bp-due-chip.is-overdue { border-color: #fca5a5; color: #b91c1c; }
+#bestatter-app .bp-due-chip.is-overdue.is-selected { background: #fee2e2; }
+#bestatter-app .bp-task-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 10px; color: var(--bp-muted); }
+#bestatter-app .bp-task-summary b { color: var(--bp-text, #1f2d33); }
+#bestatter-app .bp-task-reset { min-height: 30px; padding: 3px 12px; }
+#bestatter-app .bp-origin-tag { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 6px; background: var(--bp-soft, #eef4f5); color: var(--bp-muted); font-size: 12px; font-weight: 600; }
+
+/* 0.92.21: Hinweis nach einem App-Update (version-guard.js) */
+#bestatter-app .bp-version-banner { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2500; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; width: min(760px, calc(100vw - 32px)); padding: 14px 16px; border: 1px solid #e0a100; border-radius: 12px; background: #fff8e1; color: #4a3500; box-shadow: 0 10px 30px rgba(16,44,59,.22); }
+#bestatter-app .bp-version-banner p { flex: 1 1 320px; margin: 0; }
+/* 0.92.21: Gesetzliche Fristen im Reiter „Termine / Fristen“ */
+#bestatter-app .bp-case-deadlines { margin-bottom: 16px; }
+#bestatter-app .bp-deadline-list { margin: 0; padding: 0; list-style: none; }
+#bestatter-app .bp-deadline-list li { display: grid; grid-template-columns: minmax(200px, 1fr) auto auto; gap: 4px 14px; align-items: center; padding: 10px 12px; border: 1px solid var(--bp-line); border-radius: 10px; }
+#bestatter-app .bp-deadline-list li small { grid-column: 1 / -1; color: var(--bp-muted); }
+#bestatter-app .bp-deadline-list li.is-overdue { border-color: #d14343; background: #fff3f3; }
+#bestatter-app .bp-deadline-list li.is-today { border-color: #e0a100; background: #fff8e1; }
+#bestatter-app .bp-deadline-overdue { background: #d14343; color: #fff; }
+#bestatter-app .bp-deadline-today { background: #ffe08a; color: #4a3500; }
+#bestatter-app .bp-deadline-done { background: #e3f4ea; color: #1d6b3a; }
+#bestatter-app .bp-field-hint { display: block; margin-top: 4px; color: var(--bp-muted); font-size: 12px; font-weight: 400; }
+/* 0.92.21: Positionstabelle des Auftrags passt auf Laptop-Bildschirme (1280 px) – schmalere Eingabefelder statt Querscrollen;
+   die feste letzte Spalte („Gesamt brutto“) verdeckt dadurch keine Netto-Spalten mehr. */
+@media (max-width: 1600px) {
+	#bestatter-app .bp-service-position-table { min-width: 0; }
+	#bestatter-app .bp-service-position-table th,
+	#bestatter-app .bp-service-position-table td { padding: 8px 6px; }
+	#bestatter-app .bp-service-position-table .bp-article-input-wrap { min-width: 96px; max-width: 120px; }
+	#bestatter-app .bp-service-position-table .bp-service-title-cell { min-width: 210px; }
+	#bestatter-app .bp-service-position-table .bp-title-input-row { min-width: 200px; }
+	#bestatter-app .bp-service-position-table .bp-title-input-row > input { min-width: 140px; }
+	#bestatter-app .bp-service-position-table .bp-unit-select { width: 82px; }
+	#bestatter-app .bp-service-position-table .bp-vat-select { width: 68px; }
+	#bestatter-app .bp-service-position-table .bp-position-type-select { width: 62px; }
+	#bestatter-app .bp-service-position-table .bp-compact-input { width: 76px; }
+	#bestatter-app .bp-service-position-table .bp-origin-code { min-width: 34px; }
+	#bestatter-app .bp-services-section .bp-service-position-table td:nth-child(2) { width: auto; }
+}
+#bestatter-app .bp-status-danger { background: #fde2e2; color: #8b1c1c; } /* 0.92.21 */
+/* 0.92.21: Lange Hinweise im Kopf der Fallakte einzeilig kürzen – die Kopfzeile springt beim Speichern nicht mehr um */
+#bestatter-app .bp-page-head .bp-case-save-indicator { flex-wrap: nowrap; max-width: min(48ch, 100%); }
+#bestatter-app .bp-case-save-indicator .bp-case-save-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#bestatter-app .bp-case-stickybar .bp-case-save-indicator { max-width: min(52ch, 60vw); }
+/* 0.92.21: Dialoge beginnen unterhalb der Nextcloud-Kopfzeile (bisher überdeckte das Suchfeld bei niedrigen Fenstern den Titel) */
+#bestatter-app .bp-modal { padding-top: calc(var(--header-height, 50px) + 10px); padding-bottom: 12px; }
+#bestatter-app .bp-modal > * { max-height: calc(100vh - var(--header-height, 50px) - 24px) !important; }
+/* 0.92.21: Meldung mit Aktion („Rückgängig“) */
+.bp-toast:has(.bp-toast-action) { grid-template-columns: minmax(0,1fr) auto auto; align-items: center; }
+.bp-toast button.bp-toast-action { width: auto; height: auto; margin: 0; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; font-weight: 700; }

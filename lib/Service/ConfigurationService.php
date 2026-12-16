@@ -483,7 +483,7 @@ class ConfigurationService {
 		$code = str_contains($pattern, '{KENNUNG}') ? ($branchCode ?? $this->invoiceBranchCode($branchKey)) : '';
 		return strtr($pattern, [
 			'{KENNUNG}' => strtoupper($code),
-			'{PREFIX}' => (string)($settings['number_prefix'] ?? $settings['prefix'] ?? 'RE'), '{YYYY}' => date('Y'), '{YY}' => date('y'),
+			'{PREFIX}' => (string)($settings['number_prefix'] ?? $settings['prefix'] ?? 'RE'), '{YYYY}' => LocalTime::today('Y'), '{YY}' => LocalTime::today('y'),
 			'{SEQ}' => str_pad((string)$sequence, $length, '0', STR_PAD_LEFT), '{CASE}' => $caseNumber, '{BRANCH}' => strtoupper($branchKey),
 		]);
 	}

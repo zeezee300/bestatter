@@ -146,19 +146,35 @@
     },
     {
       "key": "DEATH_DETERMINATION",
-      "name": "Kenntnis des Todeszeitpunkts",
+      "name": "Feststellung des Todes",
       "items": [
         [
-          "EXAKT",
-          "Exakt bekannt"
+          "HAUSARZT",
+          "Hausarzt / behandelnder Arzt"
         ],
         [
-          "ZEITRAUM",
-          "Nur als Zeitraum bekannt"
+          "BEREITSCHAFTSDIENST",
+          "Ärztlicher Bereitschaftsdienst (116 117)"
         ],
         [
-          "UNBEKANNT",
-          "Noch unbekannt"
+          "KLINIKARZT",
+          "Krankenhausarzt"
+        ],
+        [
+          "NOTARZT_VORLAEUFIG",
+          "Notarzt – vorläufige Todesbescheinigung, Leichenschau folgt"
+        ],
+        [
+          "NOTARZT",
+          "Notarzt mit vollständiger Leichenschau"
+        ],
+        [
+          "AUSLAND",
+          "Im Ausland festgestellt"
+        ],
+        [
+          "AUSSTEHEND",
+          "Leichenschau steht noch aus"
         ]
       ]
     },
@@ -551,6 +567,34 @@
         [
           "Vormund",
           "Vormund"
+        ],
+        [
+          "Lebensgefährte/in",
+          "Lebensgefährte/in"
+        ],
+        [
+          "Enkel/in",
+          "Enkel/in"
+        ],
+        [
+          "Schwiegertochter",
+          "Schwiegertochter"
+        ],
+        [
+          "Schwiegersohn",
+          "Schwiegersohn"
+        ],
+        [
+          "Bevollmächtigte/r",
+          "Bevollmächtigte/r"
+        ],
+        [
+          "Bekannte/r",
+          "Bekannte/r"
+        ],
+        [
+          "Sonstige",
+          "Sonstige"
         ]
       ]
     },
@@ -640,60 +684,251 @@
       "key": "BURIAL_VARIANT",
       "name": "Bestattungsvarianten",
       "items": [
-        {"value":"FIRE","label":"Feuerbestattung","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FIRE_URN_FAMILY","label":"Urnenbeisetzung mit Familie auf Friedhof","parent":"FIRE","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FIRE_URN_ANONYMOUS","label":"Urnenbeisetzung anonym","parent":"FIRE","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"TREE","label":"Baumbestattung","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FOREST_BASIC","label":"Basisplatz im FriedWald®","parent":"TREE","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FOREST_COMMUNITY","label":"Gemeinschaftsbaum im FriedWald®","parent":"TREE","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FOREST","label":"Waldbestattung","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"FOREST_ANONYMOUS","label":"Anonyme Waldbestattung","parent":"FOREST","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA","label":"Seebestattung","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA_BALTIC_FAMILY","label":"In der Ostsee mit Familie","parent":"SEA","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA_NORTH_FAMILY","label":"In der Nordsee mit Familie","parent":"SEA","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA_NORTH_SHIP_1","label":"Mit Schiff 1","parent":"SEA_NORTH_FAMILY","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA_NORTH_SHIP_2","label":"Mit Schiff 2","parent":"SEA_NORTH_FAMILY","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"SEA_ANONYMOUS","label":"Anonym","parent":"SEA","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"URN_HANDOVER","label":"Urne an Angehörige","metadata":{"funeralScope":"CREMATION"}},
-        {"value":"ALPINE_MEADOW","label":"Almwiesenbestattung","metadata":{"classificationPending":true}},
-        {"value":"CRYSTAL","label":"Kristallbestattung","metadata":{"classificationPending":true}},
-        {"value":"EARTH","label":"Erdbestattung","metadata":{"funeralScope":"BURIAL"}},
-        {"value":"MEADOW","label":"Wiesenbestattung","metadata":{"classificationPending":true}}
+        {
+          "value": "FIRE",
+          "label": "Feuerbestattung",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FIRE_URN_FAMILY",
+          "label": "Urnenbeisetzung mit Familie auf Friedhof",
+          "parent": "FIRE",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FIRE_URN_ANONYMOUS",
+          "label": "Urnenbeisetzung anonym",
+          "parent": "FIRE",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "TREE",
+          "label": "Baumbestattung",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FOREST_BASIC",
+          "label": "Basisplatz im FriedWald®",
+          "parent": "TREE",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FOREST_COMMUNITY",
+          "label": "Gemeinschaftsbaum im FriedWald®",
+          "parent": "TREE",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FOREST",
+          "label": "Waldbestattung",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "FOREST_ANONYMOUS",
+          "label": "Anonyme Waldbestattung",
+          "parent": "FOREST",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA",
+          "label": "Seebestattung",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA_BALTIC_FAMILY",
+          "label": "In der Ostsee mit Familie",
+          "parent": "SEA",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA_NORTH_FAMILY",
+          "label": "In der Nordsee mit Familie",
+          "parent": "SEA",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA_NORTH_SHIP_1",
+          "label": "Mit Schiff 1",
+          "parent": "SEA_NORTH_FAMILY",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA_NORTH_SHIP_2",
+          "label": "Mit Schiff 2",
+          "parent": "SEA_NORTH_FAMILY",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "SEA_ANONYMOUS",
+          "label": "Anonym",
+          "parent": "SEA",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "URN_HANDOVER",
+          "label": "Urne an Angehörige",
+          "metadata": {
+            "funeralScope": "CREMATION"
+          }
+        },
+        {
+          "value": "ALPINE_MEADOW",
+          "label": "Almwiesenbestattung",
+          "metadata": {
+            "classificationPending": true
+          }
+        },
+        {
+          "value": "CRYSTAL",
+          "label": "Kristallbestattung",
+          "metadata": {
+            "classificationPending": true
+          }
+        },
+        {
+          "value": "EARTH",
+          "label": "Erdbestattung",
+          "metadata": {
+            "funeralScope": "BURIAL"
+          }
+        },
+        {
+          "value": "MEADOW",
+          "label": "Wiesenbestattung",
+          "metadata": {
+            "classificationPending": true
+          }
+        }
       ]
     },
     {
       "key": "DEREGISTRATION_RECIPIENT_TYPE",
       "name": "Empfängertyp (Abmeldungen)",
       "items": [
-        ["STANDESAMT", "Standesamt"],
-        ["KRANKENKASSE_PFLEGEKASSE", "Krankenkasse / Pflegekasse"],
-        ["RENTENVERSICHERUNG", "Rentenversicherung"],
-        ["FRIEDHOF", "Friedhof / Friedhofsverwaltung"],
-        ["VERSICHERUNG", "Versicherung"],
-        ["RUNDFUNKBEITRAG", "Rundfunkbeitrag / Beitragsservice"],
-        ["VERTRAGSPARTNER", "Sonstiger Vertragspartner"]
+        [
+          "STANDESAMT",
+          "Standesamt"
+        ],
+        [
+          "KRANKENKASSE_PFLEGEKASSE",
+          "Krankenkasse / Pflegekasse"
+        ],
+        [
+          "RENTENVERSICHERUNG",
+          "Rentenversicherung"
+        ],
+        [
+          "FRIEDHOF",
+          "Friedhof / Friedhofsverwaltung"
+        ],
+        [
+          "VERSICHERUNG",
+          "Versicherung"
+        ],
+        [
+          "RUNDFUNKBEITRAG",
+          "Rundfunkbeitrag / Beitragsservice"
+        ],
+        [
+          "VERTRAGSPARTNER",
+          "Sonstiger Vertragspartner"
+        ]
       ]
     },
     {
       "key": "NOTE_CATEGORY",
       "name": "Kategorie der Notiz",
       "items": [
-        ["Gesprächsnotiz", "Gesprächsnotiz"],
-        ["Telefonat", "Telefonat"],
-        ["Absprache mit Angehörigen", "Absprache mit Angehörigen"],
-        ["Intern", "Intern"],
-        ["Trauerfeier", "Trauerfeier"],
-        ["Rückruf", "Rückruf"]
+        [
+          "Gesprächsnotiz",
+          "Gesprächsnotiz"
+        ],
+        [
+          "Telefonat",
+          "Telefonat"
+        ],
+        [
+          "Absprache mit Angehörigen",
+          "Absprache mit Angehörigen"
+        ],
+        [
+          "Intern",
+          "Intern"
+        ],
+        [
+          "Trauerfeier",
+          "Trauerfeier"
+        ],
+        [
+          "Rückruf",
+          "Rückruf"
+        ]
       ]
     },
     {
       "key": "RESOURCE_TYPE",
       "name": "Ressourcentypen",
       "items": [
-        { "value": "CHAPEL", "label": "Kapelle", "metadata": { "plural": "Kapellen", "icon": "building-church" } },
-        { "value": "ROOM", "label": "Raum", "metadata": { "plural": "Räume", "icon": "door" } },
-        { "value": "VEHICLE", "label": "Fahrzeug", "metadata": { "plural": "Fahrzeuge", "icon": "car" } },
-        { "value": "EQUIPMENT", "label": "Ausstattung", "metadata": { "plural": "Ausstattung", "icon": "armchair" } }
+        {
+          "value": "CHAPEL",
+          "label": "Kapelle",
+          "metadata": {
+            "plural": "Kapellen",
+            "icon": "building-church"
+          }
+        },
+        {
+          "value": "ROOM",
+          "label": "Raum",
+          "metadata": {
+            "plural": "Räume",
+            "icon": "door"
+          }
+        },
+        {
+          "value": "VEHICLE",
+          "label": "Fahrzeug",
+          "metadata": {
+            "plural": "Fahrzeuge",
+            "icon": "car"
+          }
+        },
+        {
+          "value": "EQUIPMENT",
+          "label": "Ausstattung",
+          "metadata": {
+            "plural": "Ausstattung",
+            "icon": "armchair"
+          }
+        }
       ]
     }
   ]

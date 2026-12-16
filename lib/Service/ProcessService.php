@@ -517,6 +517,8 @@ class ProcessService {
 				$state = $this->runState($run, $today);
 				$view = $this->stepView($step, $run, $state, '', $uid, $today);
 				$view['actions'] = array_map(static fn (array $action): array => $action + ['executed' => !$action['repeatable'] && isset($executed[(int)$run['record_id'] . ':' . $action['key']])], $view['actions']);
+				// 0.92.21: Termin dieser Terminart schon angelegt (nicht abgesagt) – der Knopf „Termin … anlegen“ wird zu einem Hinweis, keine Doppelanlage.
+				$view['actions'] = array_map(static fn (array $action): array => $action + ['existingSchedule' => $action['type'] === 'SCHEDULE' ? self::existingSchedule($facts['schedules'], (string)$action['schedulePresetKey']) : null], $view['actions']);
 				$phases[$step['phase']]['steps'][] = $view;
 				if (in_array($state, ['autoskipped', 'deleted'], true)) {
 					continue;
@@ -914,7 +916,7 @@ class ProcessService {
 		$case = $this->cases->getCase($caseId);
 		$master = is_array($case['masterData'] ?? null) ? $case['masterData'] : [];
 		$master['status'] = 'ABGESCHLOSSEN';
-		$master['closed_at'] = date('Y-m-d');
+		$master['closed_at'] = LocalTime::today();
 		$master['close_reason'] = trim($note) !== '' ? trim($note) : 'Ablauf vollständig abgeschlossen';
 		$this->cases->updateMasterData($caseId, $master, (string)($case['updatedAt'] ?? ''));
 		$this->records->closeFollowUpsForCase($caseId, 'ABGESCHLOSSEN');
@@ -2131,6 +2133,24 @@ class ProcessService {
 		return substr((string)$run['record_date'], 0, 10) !== '' && substr((string)$run['record_date'], 0, 10) < $today ? 'overdue' : 'open';
 	}
 
+	/**
+	 * 0.92.21: erster nicht abgesagter Termin einer Terminart.
+	 * @param list<array{id:int,title:string,date:string,status:string,presetKey:string}> $schedules
+	 * @return array{id:int,title:string,date:string,status:string}|null
+	 */
+	public static function existingSchedule(array $schedules, string $presetKey): ?array {
+		$presetKey = strtoupper(trim($presetKey));
+		if ($presetKey === '') {
+			return null;
+		}
+		foreach ($schedules as $schedule) {
+			if (($schedule['presetKey'] ?? '') === $presetKey) {
+				return ['id' => (int)$schedule['id'], 'title' => (string)$schedule['title'], 'date' => (string)$schedule['date'], 'status' => (string)($schedule['status'] ?? '')];
+			}
+		}
+		return null;
+	}
+
 	private function stepView(array $step, ?array $run, string $state, string $reason, string $uid, string $today): array {
 		$data = $run['record_data'] ?? [];
 		$assigneeUids = array_map('strval', (array)($data['assigneeUids'] ?? []));
@@ -2145,17 +2165,45 @@ class ProcessService {
 			'phase' => (int)$step['phase'], 'title' => $run['record_title'] ?? $step['title'], 'description' => $step['description'],
 			'state' => $state, 'reason' => $reason,
 			'runId' => $run !== null ? (int)$run['id'] : null, 'recordId' => $run !== null && (int)$run['record_id'] > 0 ? (int)$run['record_id'] : null,
-			'due' => $run['record_date'] ?? '', 'assigneeName' => $run['record_assignee_name'] ?? '', 'role' => $step['role'], 'roleLabel' => ProcessRules::ROLES[$step['role']] ?? '',
+			'due' => $run['record_date'] ?? '', 'assigneeName' => $run['record_assignee_name'] ?? '', 'assigneeUid' => (string)($run['record_assignee'] ?? ''), 'role' => $step['role'], 'roleLabel' => ProcessRules::ROLES[$step['role']] ?? '',
 			'roleUnresolved' => !empty($data['roleUnresolved']),
 			'priority' => $step['priority'], 'required' => (bool)$step['required'], 'shortNotice' => !empty($data['shortNotice']),
 			'autoCompleted' => !empty($data['autoCompleted']), 'autoCompletedReason' => (string)($data['autoCompletedReason'] ?? ''),
 			'skipReason' => (string)($data['skipReason'] ?? ''), 'accessible' => $accessible,
 			'actions' => $actions, 'completion' => ProcessRules::COMPLETIONS[$step['complete']['type']] ?? '',
+			// 0.92.18: erwartetes bzw. zu erstellendes Dokument (Dokumente → Gruppe „Offen“)
+			'expectedDocument' => $this->expectedDocument($step),
 			// Für den Reiter „Termine“: Schritt vereinbart einen Termin, folgt aus einem Termin oder hakt sich über einen Termin ab.
 			'scheduleRelated' => in_array((string)($step['trigger']['type'] ?? ''), ProcessRules::SCHEDULE_TRIGGERS, true)
 				|| in_array($step['complete']['type'], ['SCHEDULE_CONFIRMED', 'SCHEDULE_DONE'], true)
 				|| in_array('SCHEDULE', array_column($actions, 'type'), true),
 		];
+	}
+
+	/**
+	 * 0.92.18: Dokument, auf das ein Schritt wartet: Eingang einer Dokumentart (RECEIVE) oder Erzeugung einer Vorlage (CREATE).
+	 *
+	 * @return array{kind:string,key:string,name:string}|null
+	 */
+	private function expectedDocument(array $step): ?array {
+		$type = (string)($step['complete']['type'] ?? '');
+		if ($type === 'DOCUMENT_RECEIVED') {
+			$kind = strtoupper(trim((string)(($step['complete']['documentKind'] ?? '') ?: ($step['trigger']['documentKind'] ?? ''))));
+			if ($kind === '') {
+				return null;
+			}
+			try {
+				$name = (string)($this->documentKinds->definition($kind)['name'] ?? $kind);
+			} catch (\Throwable) {
+				$name = $kind;
+			}
+			return ['kind' => 'RECEIVE', 'key' => $kind, 'name' => $name];
+		}
+		if (in_array($type, ['DOCUMENT_CREATED', 'DOCUMENT_FINAL', 'DOCUMENT_SENT'], true)) {
+			$key = strtoupper(trim((string)($step['complete']['templateKey'] ?? '')));
+			return $key === '' ? null : ['kind' => 'CREATE', 'key' => $key, 'name' => $this->templateLabel($key, $type)];
+		}
+		return null;
 	}
 
 	private function caseFieldLabel(string $key): string {

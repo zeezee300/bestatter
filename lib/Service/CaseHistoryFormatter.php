@@ -25,6 +25,7 @@ class CaseHistoryFormatter {
 		'templateSource', 'eInvoice', 'payment', 'paymentQr', 'commercialDocumentId', 'commercialDocumentType', 'validationWarnings',
 		'order_mode_switch', 'order_mode_choice', 'burial_variant_label', 'burial_deferred_rule_ids', 'order_folder',
 		'payment_snapshot', 'invoice_qr_payload', 'kva_converted_order_id', 'order_id', 'invoice_id', 'side_order_id', 'order_choice_fields',
+		'registry_due_date_auto', // 0.92.21: Merker „Frist berechnet“
 	];
 	/** Zusätzlich technisch je Objekttyp (bei Aufgaben z. B. Ablaufvorgaben, die der Abgleich mitschreibt). */
 	public const TECHNICAL_KEYS_BY_TYPE = [
@@ -133,7 +134,7 @@ class CaseHistoryFormatter {
 		'invoice_payment_method' => 'Zahlungsart der Rechnung', 'payment_term_days' => 'Zahlungsziel (Tage)',
 		'kva_number' => 'KVA-Nummer', 'kva_date' => 'KVA-Datum', 'kva_valid_until' => 'KVA gültig bis', 'kva_converted_at' => 'KVA in Auftrag überführt am',
 		'certificate_free_count' => 'Sterbeurkunden gebührenfrei', 'certificate_paid_count' => 'Sterbeurkunden gebührenpflichtig',
-		'urkunden_gebuehrenpflichtig' => 'Sterbeurkunden gebührenpflichtig (Auftrag)', 'burial_variant_code' => 'Bestattungsvariante',
+		'urkunden_gebuehrenpflichtig' => 'Sterbeurkunden gebührenpflichtig (Auftrag)', 'urkunden_international' => 'Sterbeurkunden international (Auftrag)', 'burial_variant_code' => 'Bestattungsvariante',
 		'process_enabled' => 'Ablaufsteuerung', 'side_order_number' => 'Nebenauftragsnummer',
 		'order_poa_other' => 'Vollmacht für weitere Stellen', 'deposit_amount_cents' => 'Vereinbarte Anzahlung', 'deposit_due_date' => 'Anzahlung fällig am',
 		'receives_pension' => 'Bezieht Rente', 'pension_insurance_number' => 'Postrentennummer', 'pension_insurance_number_2' => 'Weitere Postrentennummer',

@@ -90,7 +90,7 @@ class PaperlessSetupCheckService {
 		}
 
 		$last = $facts['lastReceivedAt'];
-		$add('lastReceived', 'Letzte Meldung von Paperless', $last === null ? 'WARN' : 'OK', $last === null ? 'noch kein Dokument gemeldet – Workflow mit Webhook in Paperless prüfen' : date('d.m.Y H:i', strtotime((string)$last) ?: time()));
+		$add('lastReceived', 'Letzte Meldung von Paperless', $last === null ? 'WARN' : 'OK', $last === null ? 'noch kein Dokument gemeldet – Workflow mit Webhook in Paperless prüfen' : LocalTime::format('d.m.Y H:i', strtotime((string)$last) ?: time()));
 
 		$status = 'OK';
 		foreach ($items as $item) {

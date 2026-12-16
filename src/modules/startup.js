@@ -35,6 +35,7 @@ export function startupParts(apiBase, urls) {
 		['helpAvailability', `${apiBase}/assistant/help/availability`, { optional: true, fallback: { available: false } }],
 		['labels', `${apiBase}/labels`, { optional: true, fallback: null }],
 		['documentKinds', `${apiBase}/document-kinds`, { optional: true, fallback: null }],
+		['operatingMode', `${apiBase}/operating-mode`, { optional: true, fallback: null }], // 0.92.17: Betriebsmodus
 	]
 }
 

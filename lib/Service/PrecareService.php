@@ -104,7 +104,7 @@ class PrecareService {
 				'precare_status' => $query->createNamedParameter('BERATUNG'),
 				'price_mode' => $query->createNamedParameter('CURRENT'),
 				'review_interval_months' => $query->createNamedParameter($months, IQueryBuilder::PARAM_INT),
-				'next_review_at' => $query->createNamedParameter(self::addMonths(date('Y-m-d'), $months)),
+				'next_review_at' => $query->createNamedParameter(self::addMonths(LocalTime::today(), $months)),
 				'created_at' => $query->createNamedParameter($now),
 				'updated_at' => $query->createNamedParameter($now),
 			])->executeStatement();
@@ -124,7 +124,7 @@ class PrecareService {
 		$row = $this->row($caseId) ?? [];
 		$settings = $this->settings();
 		$fundings = $this->fundings($caseId);
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		$reviewDue = in_array($row['status'], self::ACTIVE_STATUSES, true) && ($row['nextReviewAt'] ?? '') !== '' && $row['nextReviewAt'] <= self::addDays($today, $settings['leadDays']);
 		return $row + [
 			'statusLabel' => self::STATUSES[$row['status']] ?? $row['status'],
@@ -155,7 +155,7 @@ class PrecareService {
 			throw new \InvalidArgumentException('Das Datum der Wiedervorlage ist ungültig.');
 		}
 		if ($months !== (int)$before['reviewIntervalMonths'] && ($input['nextReviewAt'] ?? null) === null) {
-			$next = self::addMonths((string)($before['reviewedAt'] ?: ($before['contractDate'] ?: date('Y-m-d'))), $months);
+			$next = self::addMonths((string)($before['reviewedAt'] ?: ($before['contractDate'] ?: LocalTime::today())), $months);
 		}
 		$contractDate = trim((string)($input['contractDate'] ?? $before['contractDate']));
 		if ($contractDate !== '' && !self::isDate($contractDate)) {
@@ -184,7 +184,7 @@ class PrecareService {
 		if (mb_strlen($reason) < 3) {
 			throw new \InvalidArgumentException('Bitte einen Grund angeben.');
 		}
-		$date = trim($date) !== '' ? trim($date) : date('Y-m-d');
+		$date = trim($date) !== '' ? trim($date) : LocalTime::today();
 		if (!self::isDate($date)) {
 			throw new \InvalidArgumentException('Das Datum ist ungültig.');
 		}
@@ -199,7 +199,7 @@ class PrecareService {
 		if (!in_array($before['status'], self::ACTIVE_STATUSES, true)) {
 			throw new \InvalidArgumentException('Nur aktive Vorsorgen haben eine Wiedervorlage.');
 		}
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		$this->write($caseId, ['reviewed_at' => $today, 'next_review_at' => self::addMonths($today, (int)$before['reviewIntervalMonths'] ?: $this->settings()['reviewMonths'])]);
 		$after = $this->row($caseId);
 		$this->audit?->log($caseId, 'PRECARE', $caseId, 'REVIEWED', $before, $after + ['note' => mb_substr(trim($note), 0, 500)]);
@@ -238,7 +238,7 @@ class PrecareService {
 		$type = (string)($state['documentType'] ?? '');
 		$status = mb_strtolower((string)($state['effectiveOrderStatus'] ?? ''));
 		if ($type === 'ORDER' && in_array($status, ['beauftragt', 'abgeschlossen'], true)) {
-			$date = $this->orderDate($caseId) ?: date('Y-m-d');
+			$date = $this->orderDate($caseId) ?: LocalTime::today();
 			$months = (int)$row['reviewIntervalMonths'] ?: $this->settings()['reviewMonths'];
 			$this->write($caseId, ['precare_status' => 'ABGESCHLOSSEN', 'contract_date' => $row['contractDate'] ?: $date, 'next_review_at' => self::addMonths($row['contractDate'] ?: $date, $months)]);
 			$this->audit?->log($caseId, 'PRECARE', $caseId, 'CONTRACT_CONCLUDED', $row, $this->row($caseId));
@@ -328,7 +328,7 @@ class PrecareService {
 	 */
 	public function reviewsDue(int $limit = 20): array {
 		$settings = $this->settings();
-		$until = self::addDays(date('Y-m-d'), $settings['leadDays']);
+		$until = self::addDays(LocalTime::today(), $settings['leadDays']);
 		$query = $this->db->getQueryBuilder();
 		$query->select('p.case_id', 'p.next_review_at', 'p.precare_status', 'c.case_number', 'c.first_name', 'c.last_name', 'c.responsible_employee')
 			->from('bestatter_precare', 'p')->innerJoin('p', 'bestatter_cases', 'c', $query->expr()->eq('c.id', 'p.case_id'))
@@ -338,7 +338,7 @@ class PrecareService {
 			->andWhere($query->expr()->isNull('c.anonymized_at'))
 			->orderBy('p.next_review_at', 'ASC');
 		$rows = $query->executeQuery()->fetchAllAssociative();
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		return ['count' => count($rows), 'leadDays' => $settings['leadDays'], 'items' => array_map(static fn (array $row): array => [
 			'caseId' => (int)$row['case_id'], 'caseNumber' => (string)$row['case_number'], 'name' => trim((string)$row['last_name'] . ', ' . (string)$row['first_name'], ', '),
 			'nextReviewAt' => (string)$row['next_review_at'], 'overdue' => (string)$row['next_review_at'] < $today, 'status' => (string)$row['precare_status'],

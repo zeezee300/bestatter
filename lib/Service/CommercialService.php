@@ -8,6 +8,8 @@ use OCP\IDBConnection;
 use OCP\IUserSession;
 
 class CommercialService {
+	/** 0.92.19: Platzhalter statt Rechnungsnummer in der Vorschau – die Nummer wird erst beim Anlegen vergeben. */
+	public const PREVIEW_INVOICE_NUMBER = '(wird bei Anlage vergeben)';
 	private const BILLABILITIES = ['ABRECHENBAR', 'KULANZ', 'NICHT_ABRECHENBAR', 'UNKLAR'];
 	/**
 	 * 0.70.0: Eine ausgestellte Rechnung (ab FREIGEGEBEN) wird nicht mehr per Status storniert, sondern durch
@@ -216,8 +218,10 @@ class CommercialService {
 			if ((int)($item['vatRate'] ?? 0) === 0 && strtoupper((string)($item['positionType'] ?? '')) !== 'DP') {
 				$warnings[] = $issue('ZERO_VAT_' . $id, $positionLabel, '0 % MwSt. fachlich prüfen.', '', $id);
 			}
-			if (in_array(strtoupper((string)($item['positionType'] ?? '')), ['FK', 'DP'], true) && trim((string)($item['note'] ?? '')) === '') {
-				$warnings[] = $issue('CLASSIFICATION_NOTE_' . $id, $positionLabel, 'Für FK/DP ist noch keine erläuternde Positionsnotiz hinterlegt.', '', $id);
+			// 0.92.21: verständlicher Hinweis; Paketbestandteile sind über das Paket erklärt
+			if (in_array(strtoupper((string)($item['positionType'] ?? '')), ['FK', 'DP'], true) && trim((string)($item['note'] ?? '')) === '' && (int)($item['parentServiceId'] ?? 0) === 0) {
+				$kind = strtoupper((string)($item['positionType'] ?? '')) === 'DP' ? 'verauslagten Betrag (DP)' : 'Fremdleistung (FK)';
+				$warnings[] = $issue('CLASSIFICATION_NOTE_' . $id, $positionLabel, 'Für diese ' . $kind . ' fehlt eine kurze Erläuterung in den Positionsdetails (z. B. Empfänger der Gebühr).', '', $id);
 			}
 			$articleNumber = strtoupper(trim((string)($item['articleNumber'] ?? '')));
 			if ($articleNumber !== '' && (int)($item['articleId'] ?? 0) > 0) {
@@ -261,7 +265,7 @@ class CommercialService {
 					$warnings[] = $issue('TYPICAL_COST_' . preg_replace('/[^A-Z0-9]/', '_', strtoupper((string)$entry['articleNumber'])), 'Typische Fremdkosten', '„' . $entry['title'] . '“ fehlt (' . $entry['reason'] . '). Über „Typische Fremdkosten übernehmen“ ergänzen oder bewusst bestätigen.');
 				}
 				foreach ($typical['mismatches'] as $entry) {
-					$warnings[] = $issue('TYPICAL_COST_QUANTITY_' . preg_replace('/[^A-Z0-9]/', '_', strtoupper((string)$entry['articleNumber'])), 'Sterbeurkunden', '„' . $entry['title'] . '“: Menge ' . rtrim(rtrim(number_format((float)$entry['quantity'], 3, ',', ''), '0'), ',') . ', gebührenpflichtige Sterbeurkunden: ' . $entry['expected'] . '.', 'urkunden_gebuehrenpflichtig');
+					$warnings[] = $issue('TYPICAL_COST_QUANTITY_' . preg_replace('/[^A-Z0-9]/', '_', strtoupper((string)$entry['articleNumber'])), 'Sterbeurkunden', '„' . $entry['title'] . '“: Menge ' . rtrim(rtrim(number_format((float)$entry['quantity'], 3, ',', ''), '0'), ',') . ', ' . ($entry['countLabel'] ?? 'gebührenpflichtige Sterbeurkunden') . ': ' . $entry['expected'] . '.', $entry['field'] ?? 'urkunden_gebuehrenpflichtig');
 				}
 			} catch (\Throwable) {
 				// Ohne Katalog oder Customizing kein Abgleich.
@@ -349,7 +353,7 @@ class CommercialService {
 			'totals' => $services['totals'],
 			'commissioning' => [
 				'type' => (string)($input['commissioningType'] ?? $master['commissioning_type'] ?? 'SCHRIFTLICH'),
-				'date' => (string)($input['date'] ?? $master['order_date'] ?? date('Y-m-d')),
+				'date' => (string)($input['date'] ?? $master['order_date'] ?? LocalTime::today()),
 				'note' => (string)($input['note'] ?? ''),
 			],
 			'finalizationCheck' => $finalizationCheck,
@@ -386,7 +390,7 @@ class CommercialService {
 		$number = trim((string)($input['number'] ?? '')) ?: CaseKinds::orderDocumentNumber((string)$case['caseNumber']);
 		$version = 1;
 		$snapshot = $quote['snapshot'];
-		$snapshot['commissioning'] = ['type' => (string)($input['commissioningType'] ?? 'SCHRIFTLICH'), 'date' => (string)($input['date'] ?? date('Y-m-d')), 'note' => (string)($input['note'] ?? '')];
+		$snapshot['commissioning'] = ['type' => (string)($input['commissioningType'] ?? 'SCHRIFTLICH'), 'date' => (string)($input['date'] ?? LocalTime::today()), 'note' => (string)($input['note'] ?? '')];
 		$this->db->beginTransaction();
 		try {
 			$this->lockCase($caseId);
@@ -562,11 +566,23 @@ class CommercialService {
 				? $this->exception('DEPOSIT_RECEIVED', 'WARNUNG', 0, 'Anzahlung', 'Eine Anzahlung von ' . $amount . ' ist am ' . date('d.m.Y', (int)strtotime($received)) . ' eingegangen. Bitte in der Schlussrechnung als bereits geleistete Zahlung ausweisen.')
 				: $this->exception('DEPOSIT_OPEN', 'WARNUNG', 0, 'Anzahlung', 'Es wurde eine Anzahlung von ' . $amount . ' vereinbart, deren Eingang noch nicht erfasst ist.');
 		}
+		// 0.92.21: Leistung zusätzlich zu einem gleichen Paketbestandteil (z. B. Einäscherung als Fremdkosten und im Paket) – Hinweis wie im Auftrag.
+		$packageComponents = [];
+		foreach ($services as $item) {
+			if ((int)($item['parentServiceId'] ?? 0) > 0 && (int)($item['articleId'] ?? 0) > 0 && ($item['serviceStatus'] ?? '') !== 'STORNIERT') {
+				$packageComponents[(int)$item['articleId']][] = (string)($item['positionLabel'] ?? '');
+			}
+		}
 		foreach ($services as $item) {
 			if (!empty($item['isPackageHeader']) || ($item['serviceStatus'] ?? '') === 'STORNIERT') {
 				continue;
 			}
 			$label = trim(($item['positionLabel'] ?? '') . ' ' . $item['articleNumber'] . ' – ' . $item['title']);
+			$twins = (int)($item['parentServiceId'] ?? 0) === 0 ? ($packageComponents[(int)($item['articleId'] ?? 0)] ?? []) : [];
+			if ($twins !== [] && $item['billability'] === 'ABRECHENBAR') {
+				$positions = implode(', ', array_filter($twins, static fn (string $position): bool => $position !== ''));
+				$exceptions[] = $this->exception('PACKAGE_DUPLICATE', 'WARNUNG', $item['id'], $label, 'Die Leistung ist bereits im Paket enthalten' . ($positions !== '' ? ' (Pos. ' . $positions . ')' : '') . ' – nur abrechnen, wenn sie zusätzlich beauftragt wurde.');
+			}
 			$performed = $item['performedQuantityMilli'];
 			$ordered = $item['orderedQuantityMilli'];
 			$billable = $item['billability'] === 'ABRECHENBAR';
@@ -595,41 +611,8 @@ class CommercialService {
 	}
 
 	public function createInvoice(int $caseId, array $input = []): array {
-		$case = $this->cases->getCase($caseId);
-		$sideOrderId = $this->scopeId($input['sideOrderId'] ?? null);
-		$sideOrder = $sideOrderId !== null ? $this->sideOrders->get($sideOrderId) : null;
-		if ($sideOrder !== null && $sideOrder['caseId'] !== $caseId) {
-			throw new \InvalidArgumentException('Der Nebenauftrag gehört nicht zu diesem Fall.');
-		}
-		if ($sideOrder !== null && $sideOrder['status'] !== 'BEAUFTRAGT') {
-			throw new \InvalidArgumentException('Rechnungen können nur für einen beauftragten Nebenauftrag angelegt werden.');
-		}
-		$invoiceType = strtoupper(trim((string)($input['invoiceType'] ?? 'PARTIAL')));
-		if (!in_array($invoiceType, ['PARTIAL', 'FINAL'], true)) {
-			throw new \InvalidArgumentException('Bitte Teilrechnung oder Schlussrechnung auswählen.');
-		}
-		if ($this->hasActiveFinalInvoice($caseId, $sideOrderId)) {
-			throw new \InvalidArgumentException('Für diesen Auftragskreis besteht bereits eine Schlussrechnung. Weitere Rechnungen sind gesperrt.');
-		}
-		$services = $this->selectInvoiceServices($caseId, $invoiceType, is_array($input['selections'] ?? null) ? $input['selections'] : [], $sideOrderId);
-		if (count($services) === 0) {
-			throw new \InvalidArgumentException('Es sind keine abrechenbaren, noch nicht fakturierten Leistungen vorhanden.');
-		}
-		$check = $this->billingCheckForSelection($this->billingCheckForScope($caseId, $invoiceType, $sideOrderId), $invoiceType, $services, is_array($input['selections'] ?? null) ? $input['selections'] : []);
-		$override = filter_var($input['override'] ?? false, FILTER_VALIDATE_BOOLEAN);
-		$reason = trim((string)($input['overrideReason'] ?? ''));
-		if ($check['result'] === 'KRITISCH' && (!$override || $reason === '')) {
-			throw new \InvalidArgumentException('Kritische Abrechnungsfehler verhindern die Rechnung. Eine manuelle Freigabe erfordert eine Begründung.');
-		}
-		$periodFrom = $this->optionalDate((string)($input['servicePeriodFrom'] ?? ''), 'Beginn des Leistungszeitraums');
-		$periodTo = $this->optionalDate((string)($input['servicePeriodTo'] ?? ''), 'Ende des Leistungszeitraums');
-		if ($periodFrom !== null && $periodTo !== null && $periodFrom > $periodTo) {
-			throw new \InvalidArgumentException('Der Leistungszeitraum endet vor seinem Beginn.');
-		}
-		$recipient = is_array($input['recipient'] ?? null) ? $input['recipient'] : ($sideOrder !== null ? $this->sideOrderRecipient($sideOrder) : $this->recipient($case['masterData'] ?? []));
-		if (trim((string)($recipient['name'] ?? '')) === '' || trim((string)($recipient['street'] ?? '')) === '' || trim((string)($recipient['city'] ?? '')) === '') {
-			throw new \InvalidArgumentException('Name und vollständige Anschrift des Rechnungsempfängers sind erforderlich.');
-		}
+		$prepared = $this->prepareInvoice($caseId, $input, false);
+		['case' => $case, 'sideOrderId' => $sideOrderId, 'invoiceType' => $invoiceType, 'services' => $services, 'check' => $check, 'override' => $override, 'reason' => $reason, 'periodFrom' => $periodFrom, 'periodTo' => $periodTo, 'recipient' => $recipient] = $prepared;
 		$paymentSnapshot = $this->invoicePaymentSnapshot($case);
 		$now = date('c');
 		$this->db->beginTransaction();
@@ -655,13 +638,7 @@ class CommercialService {
 			])->executeStatement();
 			$invoiceId = (int)$this->db->lastInsertId('bestatter_invoices');
 			foreach ($services as $position => $service) {
-				$quantity = (int)$service['invoiceQuantityMilli'];
-				if (strtoupper((string)($service['positionType'] ?? 'EL')) === 'DP' && (int)$service['vatRate'] !== 0) {
-					throw new \InvalidArgumentException('Echte durchlaufende Posten müssen mit 0 % Umsatzsteuer erfasst sein, da sie nicht zum Entgelt gehören.');
-				}
-				$net = (int)round($quantity * $service['unitPriceCents'] / 1000);
-				$vat = (int)round($net * $service['vatRate'] / 100);
-				$gross = $net + $vat;
+				['quantity' => $quantity, 'net' => $net, 'vat' => $vat, 'gross' => $gross] = $this->invoiceLineAmounts($service);
 				$totals['netCents'] += $net;
 				$totals['vatCents'] += $vat;
 				$totals['grossCents'] += $gross;
@@ -683,6 +660,130 @@ class CommercialService {
 		}
 		$this->audit->log($caseId, 'INVOICE', $invoiceId, $override ? 'CREATED_WITH_OVERRIDE' : 'CREATED', null, $invoice);
 		return $invoice;
+	}
+
+	/**
+	 * 0.92.19: Prüfung und Auswahl einer neuen Teil- oder Schlussrechnung ohne Schreibzugriff. Gemeinsam für
+	 * createInvoice() und previewInvoice(), damit Vorschau und angelegte Rechnung dieselben Positionen und Beträge
+	 * zeigen. In der Vorschau führen kritische Prüfpunkte und ein unvollständiger Empfänger nicht zum Abbruch,
+	 * sondern zu Hinweisen; ungültige Eingaben (Mengen, Datumsangaben, Nebenauftrag) brechen in beiden Fällen ab.
+	 *
+	 * @return array{case:array,sideOrder:?array,sideOrderId:?int,invoiceType:string,services:list<array>,check:array,override:bool,reason:string,periodFrom:?string,periodTo:?string,recipient:array,recipientComplete:bool}
+	 */
+	private function prepareInvoice(int $caseId, array $input, bool $preview): array {
+		$case = $this->cases->getCase($caseId);
+		$sideOrderId = $this->scopeId($input['sideOrderId'] ?? null);
+		$sideOrder = $sideOrderId !== null ? $this->sideOrders->get($sideOrderId) : null;
+		if ($sideOrder !== null && $sideOrder['caseId'] !== $caseId) {
+			throw new \InvalidArgumentException('Der Nebenauftrag gehört nicht zu diesem Fall.');
+		}
+		if ($sideOrder !== null && $sideOrder['status'] !== 'BEAUFTRAGT') {
+			throw new \InvalidArgumentException('Rechnungen können nur für einen beauftragten Nebenauftrag angelegt werden.');
+		}
+		$invoiceType = strtoupper(trim((string)($input['invoiceType'] ?? 'PARTIAL')));
+		if (!in_array($invoiceType, ['PARTIAL', 'FINAL'], true)) {
+			throw new \InvalidArgumentException('Bitte Teilrechnung oder Schlussrechnung auswählen.');
+		}
+		if ($this->hasActiveFinalInvoice($caseId, $sideOrderId)) {
+			throw new \InvalidArgumentException('Für diesen Auftragskreis besteht bereits eine Schlussrechnung. Weitere Rechnungen sind gesperrt.');
+		}
+		$services = $this->selectInvoiceServices($caseId, $invoiceType, is_array($input['selections'] ?? null) ? $input['selections'] : [], $sideOrderId);
+		if (count($services) === 0) {
+			throw new \InvalidArgumentException('Es sind keine abrechenbaren, noch nicht fakturierten Leistungen vorhanden.');
+		}
+		$check = $this->billingCheckForSelection($this->billingCheckForScope($caseId, $invoiceType, $sideOrderId), $invoiceType, $services, is_array($input['selections'] ?? null) ? $input['selections'] : []);
+		$override = filter_var($input['override'] ?? false, FILTER_VALIDATE_BOOLEAN);
+		$reason = trim((string)($input['overrideReason'] ?? ''));
+		if (!$preview && $check['result'] === 'KRITISCH' && (!$override || $reason === '')) {
+			throw new \InvalidArgumentException('Kritische Abrechnungsfehler verhindern die Rechnung. Eine manuelle Freigabe erfordert eine Begründung.');
+		}
+		$periodFrom = $this->optionalDate((string)($input['servicePeriodFrom'] ?? ''), 'Beginn des Leistungszeitraums');
+		$periodTo = $this->optionalDate((string)($input['servicePeriodTo'] ?? ''), 'Ende des Leistungszeitraums');
+		if ($periodFrom !== null && $periodTo !== null && $periodFrom > $periodTo) {
+			throw new \InvalidArgumentException('Der Leistungszeitraum endet vor seinem Beginn.');
+		}
+		$recipient = is_array($input['recipient'] ?? null) ? $input['recipient'] : ($sideOrder !== null ? $this->sideOrderRecipient($sideOrder) : $this->recipient($case['masterData'] ?? []));
+		$recipientComplete = trim((string)($recipient['name'] ?? '')) !== '' && trim((string)($recipient['street'] ?? '')) !== '' && trim((string)($recipient['city'] ?? '')) !== '';
+		if (!$preview && !$recipientComplete) {
+			throw new \InvalidArgumentException('Name und vollständige Anschrift des Rechnungsempfängers sind erforderlich.');
+		}
+		return compact('case', 'sideOrder', 'sideOrderId', 'invoiceType', 'services', 'check', 'override', 'reason', 'periodFrom', 'periodTo', 'recipient', 'recipientComplete');
+	}
+
+	/**
+	 * 0.92.19: Beträge einer Rechnungsposition aus der abzurechnenden Menge (Tausendstel) – dieselbe Rechnung für Anlage und Vorschau.
+	 *
+	 * @return array{quantity:int,net:int,vat:int,gross:int}
+	 */
+	private function invoiceLineAmounts(array $service): array {
+		$quantity = (int)$service['invoiceQuantityMilli'];
+		if (strtoupper((string)($service['positionType'] ?? 'EL')) === 'DP' && (int)$service['vatRate'] !== 0) {
+			throw new \InvalidArgumentException('Echte durchlaufende Posten müssen mit 0 % Umsatzsteuer erfasst sein, da sie nicht zum Entgelt gehören.');
+		}
+		$net = (int)round($quantity * $service['unitPriceCents'] / 1000);
+		$vat = (int)round($net * $service['vatRate'] / 100);
+		return ['quantity' => $quantity, 'net' => $net, 'vat' => $vat, 'gross' => $net + $vat];
+	}
+
+	/**
+	 * 0.92.19: Rechnung vor dem Anlegen ansehen. Baut die Teil- oder Schlussrechnung aus derselben Auswahl wie
+	 * createInvoice() nur im Speicher auf: keine Rechnungsnummer (Platzhalter), keine Buchung der Mengen, kein
+	 * Datensatz, kein Protokolleintrag. Die Form entspricht invoiceData(), damit DocumentService sie wie einen
+	 * Entwurf setzen kann.
+	 *
+	 * @return array{invoice:array,notices:list<string>,check:array}
+	 */
+	public function previewInvoice(int $caseId, array $input = []): array {
+		$prepared = $this->prepareInvoice($caseId, $input, true);
+		['sideOrderId' => $sideOrderId, 'invoiceType' => $invoiceType, 'services' => $services, 'check' => $check, 'periodFrom' => $periodFrom, 'periodTo' => $periodTo, 'recipient' => $recipient] = $prepared;
+		$totals = ['netCents' => 0, 'vatCents' => 0, 'grossCents' => 0];
+		$items = [];
+		foreach ($services as $position => $service) {
+			['quantity' => $quantity, 'net' => $net, 'vat' => $vat, 'gross' => $gross] = $this->invoiceLineAmounts($service);
+			$totals['netCents'] += $net;
+			$totals['vatCents'] += $vat;
+			$totals['grossCents'] += $gross;
+			$positionNo = (int)($service['position'] ?? (($position + 1) * 10));
+			$subPosition = (int)($service['subPosition'] ?? 0);
+			$items[] = [
+				'id' => 0, 'caseServiceId' => (int)$service['id'], 'position' => $positionNo, 'description' => (string)$service['title'],
+				'quantity' => $quantity / 1000, 'quantityMilli' => $quantity, 'unit' => (string)($service['unit'] ?? 'STK'),
+				'unitPriceCents' => (int)$service['unitPriceCents'], 'vatRate' => (int)$service['vatRate'], 'netCents' => $net, 'vatCents' => $vat, 'grossCents' => $gross,
+				'positionType' => strtoupper((string)($service['positionType'] ?? 'EL')), 'subPosition' => $subPosition,
+				'positionLabel' => $subPosition > 0 ? $positionNo . '.' . $subPosition : (string)$positionNo,
+				'packageServiceId' => isset($service['packageServiceId']) ? (int)$service['packageServiceId'] : null,
+				'packageTitle' => (string)($service['packageTitle'] ?? ''),
+				'packagePosition' => isset($service['packagePosition']) ? (int)$service['packagePosition'] : null,
+				'printMode' => (string)($service['printMode'] ?? ''), 'referenceItemId' => null,
+			];
+		}
+		// Gleiche Reihenfolge wie invoice(): Position, Unterposition
+		usort($items, static fn (array $left, array $right): int => [$left['position'], $left['subPosition']] <=> [$right['position'], $right['subPosition']]);
+		$notices = [];
+		if ($periodFrom === null || $periodTo === null) {
+			$notices[] = 'Für eine gesetzeskonforme Rechnung muss der vollständige Leistungszeitraum angegeben werden.';
+		}
+		if (!$prepared['recipientComplete']) {
+			$notices[] = 'Name und vollständige Anschrift des Rechnungsempfängers fehlen (Stammdaten, Abschnitt Rechnung).';
+		}
+		foreach ($check['exceptions'] ?? [] as $exception) {
+			if (($exception['severity'] ?? '') === 'KRITISCH') {
+				$notices[] = trim((string)($exception['label'] ?? '') . ': ' . (string)($exception['message'] ?? ''), ': ');
+			}
+		}
+		$now = date('c');
+		$invoice = [
+			'documentKind' => 'INVOICE', 'documentKindLabel' => self::DOCUMENT_KINDS['INVOICE'], 'referenceInvoiceId' => null, 'cancelledById' => null,
+			'correctionReason' => '', 'releaseQuantities' => false, 'id' => 0, 'caseId' => $caseId, 'sideOrderId' => $sideOrderId,
+			'orderId' => $this->latestOrderId($caseId, $sideOrderId) ?: null, 'invoiceNumber' => self::PREVIEW_INVOICE_NUMBER,
+			'invoiceType' => $invoiceType, 'invoiceTypeLabel' => $invoiceType === 'FINAL' ? 'Schlussrechnung' : 'Teilrechnung',
+			'invoiceSequence' => $this->nextCaseInvoiceSequence($caseId, $sideOrderId), 'priorGrossCents' => $this->priorInvoiceGross($caseId, $sideOrderId),
+			'servicePeriodFrom' => $periodFrom, 'servicePeriodTo' => $periodTo, 'status' => 'VORSCHAU', 'recipient' => $recipient,
+			'billingCheck' => $check, 'paymentSnapshot' => $this->invoicePaymentSnapshot($prepared['case']), 'overrideReason' => '',
+			'closureManifest' => null, 'closedAt' => null, 'closedBy' => null, 'totals' => $totals,
+			'createdBy' => $this->uid(), 'createdAt' => $now, 'updatedAt' => $now, 'items' => $items, 'corrections' => [], 'preview' => true,
+		];
+		return ['invoice' => $invoice, 'notices' => array_values(array_unique($notices)), 'check' => $check];
 	}
 
 	public function transitionInvoice(int $id, string $target, string $reason = ''): array {
@@ -1244,7 +1345,7 @@ class CommercialService {
 		$branch = strtoupper(trim((string)($case['branch'] ?? $case['masterData']['branch'] ?? '')));
 		$scope = (string)$settings['sequenceScope'];
 		$key = match ($scope) {
-			'GLOBAL' => 'GLOBAL', 'YEAR_BRANCH' => date('Y') . ':' . ($branch ?: 'OHNE'), default => date('Y')
+			'GLOBAL' => 'GLOBAL', 'YEAR_BRANCH' => LocalTime::today('Y') . ':' . ($branch ?: 'OHNE'), default => LocalTime::today('Y')
 		};
 		if ($correction && ($settings['correctionPrefix'] ?? 'GS') !== $settings['prefix']) {
 			$key = 'K:' . $key;
@@ -1265,6 +1366,11 @@ class CommercialService {
 		$company = trim((string)($separate ? ($master['invoice_company'] ?? '') : ($master['order_client_company'] ?? '')));
 		$vatId = strtoupper(str_replace(' ', '', trim((string)($separate ? ($master['invoice_vat_id'] ?? '') : ($master['order_client_vat_id'] ?? '')))));
 		$recipient = ['name' => $company !== '' ? $company : $person, 'street' => (string)($master['invoice_street'] ?? $master['order_client_street'] ?? ''), 'postalCode' => (string)($parts[0] ?? ''), 'city' => (string)($parts[1] ?? '')];
+		// 0.92.21: Anrede für das Anschriftenfeld („Herrn …“); bei Firmen steht sie nicht vor dem Firmennamen
+		$salutation = trim((string)($separate ? ($master['invoice_salutation'] ?? '') : ($master['order_client_salutation'] ?? '')));
+		if ($salutation !== '') {
+			$recipient['salutation'] = $salutation;
+		}
 		if ($company !== '') {
 			$recipient += ['company' => $company, 'attention' => $person];
 		}

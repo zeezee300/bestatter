@@ -102,7 +102,7 @@ class RetentionPolicyService {
 			))
 			->andWhere($query->expr()->eq('retention_hold', $query->createNamedParameter(false)))
 			->andWhere($query->expr()->orX(
-				$query->expr()->andX($query->expr()->isNotNull('retention_due_at'), $query->expr()->lte('retention_due_at', $query->createNamedParameter(date('Y-m-d')))),
+				$query->expr()->andX($query->expr()->isNotNull('retention_due_at'), $query->expr()->lte('retention_due_at', $query->createNamedParameter(LocalTime::today()))),
 				$query->expr()->andX($query->expr()->isNull('retention_due_at'), $query->expr()->lte('updated_at', $query->createNamedParameter($cutoff . ' 23:59:59'))),
 			))->orderBy('updated_at', 'ASC')->setMaxResults(max(1, min(500, $limit)))->executeQuery()->fetchAllAssociative();
 		// 0.89.7 (Konzept Abschnitt 10): Vorsorgen betreffen lebende Personen. Aktive Vorsorgen sind ausgenommen; bei beendeten
@@ -193,7 +193,7 @@ class RetentionPolicyService {
 		if ($reviewAt !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $reviewAt)) {
 			throw new \InvalidArgumentException('Das Überprüfungsdatum ist ungültig.');
 		}
-		if ($hold && $reviewAt !== null && $reviewAt < date('Y-m-d')) {
+		if ($hold && $reviewAt !== null && $reviewAt < LocalTime::today()) {
 			throw new \InvalidArgumentException('Das Überprüfungsdatum darf nicht in der Vergangenheit liegen.');
 		}
 		if ($hold && (empty($responsible['uid']) || empty($responsible['displayName']))) {

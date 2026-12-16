@@ -36,7 +36,10 @@ final class LabelRules {
 		'FREIGABE' => ['name' => 'Freigabe abwarten', 'color' => 'RUST', 'icon' => 'lock', 'description' => 'Todesart nicht natürlich oder ungeklärt und noch keine ärztliche/behördliche Freigabe – bzw. Freigabe gesperrt.'],
 		'BETREUUNG' => ['name' => 'Betreuung', 'color' => 'SLATE', 'icon' => 'users', 'description' => 'Für die verstorbene Person bestand eine rechtliche Betreuung (Stammdaten → Betreuung).'],
 		'ZAHLUNG_UEBERFAELLIG' => ['name' => 'Zahlung überfällig', 'color' => 'OCHRE', 'icon' => 'receipt', 'description' => 'Mindestens eine freigegebene Rechnung ist über dem Zahlungsziel und noch nicht bezahlt.'],
+		'LEICHENSCHAU' => ['name' => 'Leichenschau ausstehend', 'color' => 'PLUM', 'icon' => 'first-aid-kit', 'description' => 'Feststellung des Todes „Notarzt – vorläufige Todesbescheinigung“ oder „Leichenschau steht noch aus“ und noch keine Todesbescheinigung (Stammdaten → Sterbedaten). Eine vorläufige Bescheinigung reicht nicht für die Sterbefallanzeige.'],
 	];
+	/** 0.92.18: Werte der Liste „Feststellung des Todes“, bei denen die vollständige Leichenschau noch aussteht. */
+	public const DEATH_DETERMINATION_PENDING = ['NOTARZT_VORLAEUFIG' => 'Vorläufige Todesbescheinigung – Leichenschau steht aus', 'AUSSTEHEND' => 'Leichenschau steht noch aus'];
 
 	private static ?array $iconCache = null;
 
@@ -192,6 +195,11 @@ final class LabelRules {
 		}
 		if (strtoupper(trim((string)($master['guardianship_status'] ?? ''))) === 'JA') {
 			$hints[] = self::hint('BETREUUNG', 'Betreuung' . (trim((string)($master['guardian_name'] ?? '')) !== '' ? ': ' . trim((string)$master['guardian_name']) : ''));
+		}
+		$determination = strtoupper(trim((string)($master['death_determination'] ?? '')));
+		$certificate = strtoupper(trim((string)($master['death_certificate_status'] ?? '')));
+		if (isset(self::DEATH_DETERMINATION_PENDING[$determination]) && !in_array($certificate, ['VORHANDEN', 'GEPRUEFT'], true)) {
+			$hints[] = self::hint('LEICHENSCHAU', self::DEATH_DETERMINATION_PENDING[$determination]);
 		}
 		if ($paymentOverdue) {
 			$hints[] = self::hint('ZAHLUNG_UEBERFAELLIG', 'Zahlung überfällig');

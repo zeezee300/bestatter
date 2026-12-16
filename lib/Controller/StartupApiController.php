@@ -14,6 +14,7 @@ use OCA\Bestatter\Service\CustomizingService;
 use OCA\Bestatter\Service\DocumentKindService;
 use OCA\Bestatter\Service\HelpAssistantService;
 use OCA\Bestatter\Service\LabelService;
+use OCA\Bestatter\Service\OperatingModeService;
 use OCA\Bestatter\Service\ProcessActionService;
 use OCA\Bestatter\Service\SchedulingService;
 use OCA\Bestatter\Service\SurchargeRuleService;
@@ -52,6 +53,7 @@ class StartupApiController extends ApiController {
 		private DocumentKindService $documentKinds,
 		private LoggerInterface $logger,
 		private ?AppUpdateService $appUpdates = null,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -80,6 +82,8 @@ class StartupApiController extends ApiController {
 			'documentKinds' => fn () => $this->documentKinds->catalog(),
 			// 0.92.16 (OP-084): Hinweis auf neue Versionen nur für die Bestatter-Administration (sonst null).
 			'appUpdate' => fn () => $this->appUpdates !== null && $this->teamService->isBestatterAdmin() ? $this->appUpdates->status() : null,
+			// 0.92.17: Betriebsmodus (Hinweisleiste „Testbetrieb“, Versanddialoge).
+			'operatingMode' => fn () => $this->operatingMode?->status(),
 		];
 		$result = [];
 		foreach ($parts as $key => $load) {

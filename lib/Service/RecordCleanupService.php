@@ -413,7 +413,7 @@ class RecordCleanupService {
 	}
 
 	private static function day(string $today): string {
-		return self::dateKey($today) !== '' ? self::dateKey($today) : date('Y-m-d');
+		return self::dateKey($today) !== '' ? self::dateKey($today) : LocalTime::today();
 	}
 
 	private static function shift(string $day, string $modifier): string {

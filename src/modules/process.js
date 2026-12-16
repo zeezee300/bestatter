@@ -1,6 +1,7 @@
 import { handbookMoreLink } from './handbook.js'
 import { PHASES, DEFAULT_META, stepSentence, clientWarnings, simulate, phaseProgress, processStateCounts, processCountsText, euroToCents, centsToEuro, presetLabel, DOCUMENT_TRIGGERS, DEREGISTRATION_TRIGGERS, LABEL_TRIGGERS } from './process-logic.js'
 import { CASE_KINDS, CASE_KIND_PLURALS } from './case-kinds.js'
+import { formatRecordDate } from './local-date.js'
 
 /**
  * Ablaufvorlagen in 7 Phasen (0.66.0): Fallcockpit (Phasenleiste, nächste Schritte, Fallmerkmale,
@@ -103,6 +104,11 @@ export function createProcessModule(ctx) {
 			const serverSide = !['OPEN_VIEW', 'SURCHARGE_CHECK', 'CASE_CLOSE'].includes(action.type) && !(action.type === 'SCHEDULE' && action.openForm)
 			const blocked = serverSide && !view.accessible
 			const executed = action.executed
+			// 0.92.21: Termin dieser Art existiert schon – Hinweis mit Datum und „Termin öffnen“ statt eines zweiten „anlegen“.
+			if (action.type === 'SCHEDULE' && action.existingSchedule) {
+				const existing = action.existingSchedule
+				return `<span class="bp-step-schedule-done">✓ Termin ${existing.date ? `am ${esc(formatRecordDate(existing.date))}` : 'angelegt'}</span><button type="button" class="bp-link-button" data-process-open-schedule="${Number(existing.id)}">Termin öffnen</button>`
+			}
 			return `<button type="button" class="bp-secondary bp-step-action" data-process-action="${esc(action.key)}" data-run-id="${view.runId}" ${blocked || executed ? 'disabled' : ''} title="${esc(blocked ? 'Nur für die zuständige Person bzw. Rolle ausführbar.' : (executed ? 'Bereits ausgeführt' : action.label))}">${executed ? '✓ ' : ''}${esc(action.label)}</button>`
 		}).join('') : ''
 		const controls = view.runId ? [
@@ -233,6 +239,15 @@ export function createProcessModule(ctx) {
 		})
 	}
 
+	/** 0.92.21: Name einer Terminart – Ablauf-Metadaten, sonst Terminplanung bzw. mitgelieferte Terminarten. */
+	function schedulePresetName(key) {
+		const fromMeta = presetLabel(key, meta())
+		if (fromMeta && fromMeta !== key) return fromMeta
+		const configured = (state.scheduling?.types || []).find((entry) => entry.key === key)?.name
+		const bundled = (state.schedulePresets || []).find((entry) => entry.key === key)?.label
+		return configured || bundled || ''
+	}
+
 	async function runStepAction(view, action, recordItem = null) {
 		const caseId = Number(view?.caseId || recordItem?.caseId || state.currentCase?.id || 0)
 		const recordId = Number(view?.recordId || recordItem?.id || 0)
@@ -240,8 +255,11 @@ export function createProcessModule(ctx) {
 		if (action.type === 'SURCHARGE_CHECK') { await showSuggestions(caseId); return }
 		if (action.type === 'CASE_CLOSE') { await ensureCaseOpen(caseId); render(); await showClosure(caseId); return }
 		if (action.type === 'SCHEDULE' && (action.openForm || action.schedulePresetKey)) {
-			const label = action.schedulePresetKey ? presetLabel(action.schedulePresetKey, meta()) : ''
-			await ctx.showRecordForm('schedule', caseId, null, { title: label && label !== action.schedulePresetKey ? label : '', data: { ...(action.schedulePresetKey ? { schedulePresetKey: action.schedulePresetKey } : {}), link: { source: 'PROCESS', parentRecordId: recordId } } })
+			const label = action.schedulePresetKey ? schedulePresetName(action.schedulePresetKey) : ''
+			// 0.92.21: Bezeichnung „Überführung – Name“ und die für den Schritt zuständige Person (z. B. Fahrer) vorbelegen
+			const lastName = Number(state.currentCase?.id) === caseId ? String(state.currentCase?.lastName || state.currentCase?.masterData?.last_name || '').trim() : ''
+			const assignee = String(view?.assigneeUid || recordItem?.assigneeUid || '')
+			await ctx.showRecordForm('schedule', caseId, null, { title: label ? `${label}${lastName ? ` – ${lastName}` : ''}` : '', data: { ...(assignee ? { assigneeUids: [assignee] } : {}), ...(action.schedulePresetKey ? { schedulePresetKey: action.schedulePresetKey } : {}), link: { source: 'PROCESS', parentRecordId: recordId } } })
 			return
 		}
 		const input = {}
@@ -390,6 +408,13 @@ export function createProcessModule(ctx) {
 			if (view && action) await runStepAction(view, action)
 		}))
 		root.querySelectorAll('[data-process-open-view]').forEach((button) => button.addEventListener('click', () => openCaseTab(button.dataset.processOpenView)))
+		root.querySelectorAll('[data-process-open-schedule]').forEach((button) => button.addEventListener('click', async () => {
+			const id = Number(button.dataset.processOpenSchedule)
+			let item = (state.records.schedule || []).find((record) => Number(record.id) === id)
+			if (!item && state.currentCase?.id) { await ctx.loadRecordType('schedule', state.currentCase.id); item = (state.records.schedule || []).find((record) => Number(record.id) === id) }
+			if (!item) { notifyWarning('Der Termin ist nur für die beteiligten Personen sichtbar.'); return }
+			ctx.showRecordForm('schedule', item.caseId || state.currentCase.id, item)
+		}))
 		root.querySelectorAll('[data-process-answer]').forEach((button) => button.addEventListener('click', async () => {
 			const attribute = button.dataset.processAnswer; const value = button.dataset.answerValue
 			const label = pendingAnswers[attribute]; if (!label || !state.currentCase) return
@@ -461,7 +486,7 @@ export function createProcessModule(ctx) {
 				<details class="bp-process-roles"><summary>Rollen und zuständige Nextcloud-Gruppen</summary><ul>${roleInfo}</ul><p class="bp-muted">Die Gruppen werden unter Administration → Systemprüfung → Installationsparameter zugeordnet. Mitglieder einer Rolle sehen die Aufgaben ihrer Rolle.</p></details>
 				<div class="bp-process-phase-board">${phases}</div></form>`
 		}
-		return `<section class="bp-panel bp-custom-table bp-process-admin"><div class="bp-panel-head"><div><h3>Abläufe</h3><p class="bp-muted">Ein Ablauf beschreibt je Schritt in Klartext: wann er entsteht, für welche Fälle er gilt, wer zuständig ist, bis wann er fällig ist und welche Knöpfe er anbietet. Schritte lassen sich per Ziehen zwischen den Phasen verschieben. <b>Bestandsschutz:</b> Neue oder neu aktivierte Schritte entstehen nur in Fällen, deren Ablauf danach beginnt; laufende Fälle können sie gezielt über „Schritt hinzufügen“ übernehmen.${handbookMoreLink('customizing-ablaeufe', esc)}</p></div><div class="bp-head-actions"><button class="bp-primary" id="new-process-template">+ Ablaufvorlage</button></div></div>${kindHint}<div class="bp-value-list-workspace bp-process-workspace"><nav class="bp-value-list-nav" aria-label="Ablaufvorlagen">${nav}</nav><div class="bp-value-list-editor">${editor}</div></div></section>`
+		return `<section class="bp-panel bp-custom-table bp-split-panel bp-process-admin" data-keep-scroll="process-panel"><div class="bp-panel-head"><div><h3>Abläufe</h3><p class="bp-muted">Ein Ablauf beschreibt je Schritt in Klartext: wann er entsteht, für welche Fälle er gilt, wer zuständig ist, bis wann er fällig ist und welche Knöpfe er anbietet. Schritte lassen sich per Ziehen zwischen den Phasen verschieben. <b>Bestandsschutz:</b> Neue oder neu aktivierte Schritte entstehen nur in Fällen, deren Ablauf danach beginnt; laufende Fälle können sie gezielt über „Schritt hinzufügen“ übernehmen.${handbookMoreLink('customizing-ablaeufe', esc)}</p></div><div class="bp-head-actions"><button class="bp-primary" id="new-process-template">+ Ablaufvorlage</button></div></div>${kindHint}<div class="bp-value-list-workspace bp-process-workspace"><nav class="bp-value-list-nav" aria-label="Ablaufvorlagen" data-keep-scroll="process-templates">${nav}</nav><div class="bp-value-list-editor" data-keep-scroll="process:${esc(state.processAdminKey || '')}">${editor}</div></div></section>`
 	}
 
 	function stepCard(step, index, steps, m) {

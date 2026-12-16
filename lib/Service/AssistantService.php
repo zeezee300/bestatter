@@ -57,6 +57,7 @@ class AssistantService {
 		private IDBConnection $db,
 		private InstallationConfigService $installationConfig,
 		private CaseStorageService $storage,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -89,6 +90,11 @@ class AssistantService {
 	 * @return array{available: bool, reason: string}
 	 */
 	private function speechAvailability(array $available): array {
+		// 0.92.17: Im Testbetrieb nur nach Freigabe durch den Serverbetreiber (config.php).
+		$blocked = isset($this->operatingMode) ? $this->operatingMode->aiBlockedReason() : '';
+		if ($blocked !== '') {
+			return ['available' => false, 'reason' => $blocked];
+		}
 		if (!$this->flag('speech_input_enabled', true)) {
 			return ['available' => false, 'reason' => 'Die Gesprächsaufnahme ist in der Administration (Assistenz) ausgeschaltet.'];
 		}
@@ -103,6 +109,10 @@ class AssistantService {
 
 	/** 0.71.0: Nextcloud-Texterkennung (TaskProcessing „core:image2text:ocr“) vorhanden und freigegeben? */
 	public function nextcloudOcrAvailability(): array {
+		$blocked = isset($this->operatingMode) ? $this->operatingMode->aiBlockedReason() : ''; // 0.92.17: Testbetrieb
+		if ($blocked !== '') {
+			return ['available' => false, 'reason' => $blocked];
+		}
 		if (!in_array(self::OCR_TASK_TYPE, $this->availableTaskTypes(), true)) {
 			return ['available' => false, 'reason' => 'In Nextcloud ist keine Texterkennung (OCR) eingerichtet.'];
 		}
@@ -693,7 +703,7 @@ class AssistantService {
 				if ($title === '') {
 					continue;
 				}
-				$created[] = $this->groupware->createTask($title, (string)($task['date'] ?? date('Y-m-d') . 'T00:00'), 'OFFEN', json_encode([
+				$created[] = $this->groupware->createTask($title, (string)($task['date'] ?? LocalTime::today() . 'T00:00'), 'OFFEN', json_encode([
 					'description' => 'Aus Notizen durch den Bestatter-Assistenten vorbereitet und vom Benutzer ausdrücklich bestätigt.',
 					'priority' => 'NORMAL', 'assigneeUid' => $uid, 'assigneeName' => $uid,
 					'assistant' => ['confirmed' => true, 'confirmedAt' => date('c'), 'intent' => $intent, 'batchId' => $batchId, 'sourceIndex' => $index],
@@ -725,7 +735,7 @@ class AssistantService {
 			throw new \InvalidArgumentException('Die Bezeichnung des Entwurfs fehlt.');
 		}
 		$uid = $this->userSession->getUser()?->getUID() ?? '';
-		$date = (string)($data['date'] ?? (date('Y-m-d') . 'T00:00'));
+		$date = (string)($data['date'] ?? (LocalTime::today() . 'T00:00'));
 		$recordData = json_encode([
 			'description' => 'Vom Bestatter-Assistenten vorbereitet und vom Benutzer ausdrücklich bestätigt.',
 			'priority' => 'NORMAL', 'assigneeUid' => $uid, 'assigneeName' => $uid,
@@ -849,7 +859,7 @@ class AssistantService {
 				'requiredInput' => ['field' => 'notes', 'question' => 'Bitte jede Aufgabe in einer eigenen Zeile oder mit Semikolon getrennt angeben.'],
 			]);
 		}
-		$tasks = array_map(static fn (string $title): array => ['title' => $title, 'date' => date('Y-m-d') . 'T00:00', 'status' => 'OFFEN'], array_values($titles));
+		$tasks = array_map(static fn (string $title): array => ['title' => $title, 'date' => LocalTime::today() . 'T00:00', 'status' => 'OFFEN'], array_values($titles));
 		return [
 			'data' => ['caseId' => $caseId, 'batchId' => bin2hex(random_bytes(12)), 'tasks' => $tasks],
 			'answer' => ['title' => count($tasks) . ' Aufgaben erkannt', 'text' => 'Bitte die Aufgabenliste prüfen. Die Aufgaben werden erst nach ausdrücklicher Bestätigung angelegt und dem ausgewählten Fall zugeordnet.', 'items' => array_values($titles)],

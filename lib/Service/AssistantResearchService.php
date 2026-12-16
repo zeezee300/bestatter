@@ -160,7 +160,7 @@ class AssistantResearchService {
 		$lastErrorAt = (int)$this->config->getAppValue(Application::APP_ID, 'assistant_research_last_error_at', '0');
 		$lastError = $this->config->getAppValue(Application::APP_ID, 'assistant_research_last_error', '');
 		if ($lastOk > 0 && $lastOk >= $lastErrorAt && time() - $lastOk < self::REACHABILITY_TTL) {
-			return ['status' => 'OK', 'message' => 'Letzter erfolgreicher Abruf ' . date('d.m.Y H:i', $lastOk) . ' Uhr.', 'checkedAt' => date(DATE_ATOM, $lastOk), 'error' => '', 'probed' => false];
+			return ['status' => 'OK', 'message' => 'Letzter erfolgreicher Abruf ' . LocalTime::format('d.m.Y H:i', $lastOk) . ' Uhr.', 'checkedAt' => date(DATE_ATOM, $lastOk), 'error' => '', 'probed' => false];
 		}
 		if (!$probe) {
 			return $lastErrorAt > $lastOk

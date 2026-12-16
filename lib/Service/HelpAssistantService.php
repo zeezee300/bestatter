@@ -32,6 +32,7 @@ class HelpAssistantService {
 	public function __construct(
 		private IManager $tasks,
 		private IUserSession $users,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -41,6 +42,10 @@ class HelpAssistantService {
 	}
 
 	private function chatAvailable(): bool {
+		// 0.92.17: Im Testbetrieb kein Chat-Anbieter ohne Freigabe; die Bedienhilfe antwortet dann mit den Hilfetexten selbst.
+		if (isset($this->operatingMode) && !$this->operatingMode->aiAllowed()) {
+			return false;
+		}
 		try {
 			return $this->tasks->hasProviders() && in_array(TextToTextChat::ID, $this->tasks->getAvailableTaskTypeIds(), true);
 		} catch (\Throwable) {

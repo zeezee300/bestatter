@@ -18,6 +18,7 @@ class MaintenanceService {
 		private AuditService $audit,
 		private LoggerInterface $logger,
 		private AssistantService $assistant,
+		private ?PreviewTrashCleanupService $previewTrash = null,
 	) {
 	}
 
@@ -41,6 +42,8 @@ class MaintenanceService {
 			'staleCaptureImports' => fn (): int => $this->countStaleCaptureImports(),
 			// 0.71.0: Sprachaufnahmen, deren Transkription nie abgeholt wurde, nach 24 Stunden löschen (Zusage „Audio wird gelöscht“).
 			'deletedStaleAudio' => fn (): int => $this->assistant->cleanupStaleAudio(),
+			// 0.92.19: Vorschau-Hilfsdateien, die ältere Versionen in den Papierkorb gelegt haben, endgültig entfernen.
+			'removedPreviewTrash' => fn (): int => $this->previewTrash?->run() ?? 0,
 		];
 		$summary = [];
 		$failed = [];
@@ -65,8 +68,8 @@ class MaintenanceService {
 		$this->config->setAppValue(Application::APP_ID, 'maintenance_last_run', $now);
 		$this->config->setAppValue(Application::APP_ID, 'maintenance_last_status', $status);
 		$this->config->setAppValue(Application::APP_ID, 'maintenance_last_summary', json_encode($summary, JSON_THROW_ON_ERROR));
-		// Fallakten werden nie automatisch gelöscht; nur liegengebliebene persönliche Sprachaufnahmen.
-		return ['status' => $status, 'runAt' => $now, 'summary' => $summary, 'failedMetrics' => $failed, 'automaticDeletions' => $count('deletedStaleAudio'), 'retentionMode' => 'preview-only'];
+		// Fallakten werden nie automatisch gelöscht; nur liegengebliebene persönliche Sprachaufnahmen und Vorschau-Hilfsdateien im Papierkorb.
+		return ['status' => $status, 'runAt' => $now, 'summary' => $summary, 'failedMetrics' => $failed, 'automaticDeletions' => $count('deletedStaleAudio') + $count('removedPreviewTrash'), 'retentionMode' => 'preview-only'];
 	}
 
 	private function countWhere(string $table, string $where): int {

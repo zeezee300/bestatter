@@ -111,7 +111,7 @@ class PriceListService {
 			->innerJoin('p', 'bestatter_articles', 'a', $query->expr()->eq('a.id', 'p.article_id'))
 			->where($query->expr()->eq('p.price_list_id', $query->createNamedParameter($listId)))
 			->orderBy('a.article_number', 'ASC')->addOrderBy('p.valid_from', 'DESC')->executeQuery()->fetchAllAssociative();
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		return array_map(static fn (array $row): array => [
 			'id' => (int)$row['id'], 'articleId' => (int)$row['article_id'], 'articleNumber' => (string)$row['article_number'], 'shortName' => (string)$row['short_name'],
 			'priceCents' => (int)$row['price_cents'], 'validFrom' => (string)$row['valid_from'], 'validTo' => $row['valid_to'] !== null ? (string)$row['valid_to'] : null,
@@ -129,7 +129,7 @@ class PriceListService {
 		if ($priceCents < 0) {
 			throw new \InvalidArgumentException('Der Preis darf nicht negativ sein.');
 		}
-		$validFrom = $this->date($validFrom !== '' ? $validFrom : date('Y-m-d'), 'Gültig ab');
+		$validFrom = $this->date($validFrom !== '' ? $validFrom : LocalTime::today(), 'Gültig ab');
 		$validTo = $validTo !== null && trim($validTo) !== '' ? $this->date($validTo, 'Gültig bis') : null;
 		if ($validTo !== null && $validTo < $validFrom) {
 			throw new \InvalidArgumentException('„Gültig bis“ liegt vor „Gültig ab“.');
@@ -281,7 +281,7 @@ class PriceListService {
 		foreach ($this->items($listId) as $item) {
 			$existing[$item['articleId'] . '|' . $item['validFrom']] = $item;
 		}
-		$today = date('Y-m-d');
+		$today = LocalTime::today();
 		$saved = 0;
 		$unchanged = 0;
 		$deleted = 0;
@@ -370,7 +370,7 @@ class PriceListService {
 	 * @return array<int, array{cents:int, listKey:string, validFrom:string}>
 	 */
 	public function prices(string $branchKey = '', string $date = ''): array {
-		$date = $date !== '' ? $date : date('Y-m-d');
+		$date = $date !== '' ? $date : LocalTime::today();
 		$standard = $this->standardListId();
 		$branchList = null;
 		if (trim($branchKey) !== '') {

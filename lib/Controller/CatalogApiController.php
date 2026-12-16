@@ -15,6 +15,7 @@ use OCA\Bestatter\Service\CustomizingService;
 use OCA\Bestatter\Service\DocumentService;
 use OCA\Bestatter\Service\GroupLookupService;
 use OCA\Bestatter\Service\InstallationConfigService;
+use OCA\Bestatter\Service\LocalTime;
 use OCA\Bestatter\Service\PriceListService;
 use OCA\Bestatter\Service\StorageMigrationService;
 use OCA\Bestatter\Service\SurchargeRuleService;
@@ -368,13 +369,13 @@ class CatalogApiController extends ApiController {
 	#[NoAdminRequired]
 	public function exportArticlesCsv(): DataDownloadResponse {
 		$this->teamService->requireBestatterAdmin();
-		return new DataDownloadResponse($this->articles->exportCsv(), 'Bestatter-Leistungskatalog-' . date('Y-m-d') . '.csv', 'text/csv; charset=UTF-8');
+		return new DataDownloadResponse($this->articles->exportCsv(), 'Bestatter-Leistungskatalog-' . LocalTime::today() . '.csv', 'text/csv; charset=UTF-8');
 	}
 
 	#[NoAdminRequired]
 	public function exportArticleGroupsCsv(): DataDownloadResponse {
 		$this->teamService->requireBestatterAdmin();
-		return new DataDownloadResponse($this->structure->exportGroupsCsv(), 'Bestatter-Warengruppen-' . date('Y-m-d') . '.csv', 'text/csv; charset=UTF-8');
+		return new DataDownloadResponse($this->structure->exportGroupsCsv(), 'Bestatter-Warengruppen-' . LocalTime::today() . '.csv', 'text/csv; charset=UTF-8');
 	}
 
 	#[NoAdminRequired]
@@ -389,7 +390,7 @@ class CatalogApiController extends ApiController {
 	public function exportPriceListCsv(int $id): DataDownloadResponse {
 		$this->teamService->requireBestatterAdmin();
 		$name = preg_replace('/[^A-Za-z0-9ÄÖÜäöüß_-]+/u', '-', $this->priceLists->listName($id)) ?: 'Preisliste';
-		return new DataDownloadResponse($this->priceLists->exportCsv($id), 'Bestatter-' . trim($name, '-') . '-' . date('Y-m-d') . '.csv', 'text/csv; charset=UTF-8');
+		return new DataDownloadResponse($this->priceLists->exportCsv($id), 'Bestatter-' . trim($name, '-') . '-' . LocalTime::today() . '.csv', 'text/csv; charset=UTF-8');
 	}
 
 	#[NoAdminRequired]

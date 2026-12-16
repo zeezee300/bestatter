@@ -549,6 +549,11 @@ class BackupService {
 				}
 				$this->config->setAppValue(Application::APP_ID, (string)$key, (string)$value);
 			}
+			// 0.92.17: Sicherungen aus der Zeit vor dem Betriebsmodus stammen aus dem Produktivbetrieb – sonst würden
+			// nach einem Restore in eine neu aufgebaute Installation (Testbetrieb) echte E-Mails umgeleitet.
+			if (!array_key_exists(OperatingModeService::CONFIG_KEY, (array)($payload['appConfig'] ?? []))) {
+				$this->config->setAppValue(Application::APP_ID, OperatingModeService::CONFIG_KEY, OperatingModeService::PRODUCTION);
+			}
 			$this->db->commit();
 		} catch (\Throwable $error) {
 			$this->db->rollBack();

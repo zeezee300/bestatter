@@ -171,9 +171,11 @@ class CreationTemplateService {
 		}
 		$typical = 0;
 		if ($template['typicalCosts'] && $kind === CaseKinds::DEATH && $this->typicalCosts !== null) {
+			// 0.92.21: Fremdkosten, die ein übernommenes Paket schon als Bestandteil enthält (z. B. Einäscherung), nicht zusätzlich buchen.
+			$contained = self::packageComponentIds($byNumber, array_keys($selections));
 			foreach ($this->typicalCosts->check($case, ['items' => []])['missing'] ?? [] as $entry) {
 				$id = (int)($entry['articleId'] ?? 0);
-				if ($id <= 0 || isset($selections[$id])) {
+				if ($id <= 0 || isset($selections[$id]) || isset($contained[$id])) {
 					continue;
 				}
 				$selections[$id] = ['articleId' => $id, 'quantity' => (float)($entry['quantity'] ?? 1)];
@@ -185,6 +187,29 @@ class CreationTemplateService {
 		}
 		$this->audit?->log($caseId, 'CREATION_TEMPLATE', null, 'APPLIED', null, ['template' => $template['key'], 'positions' => count($selections), 'typicalCosts' => $typical, 'skipped' => $skipped]);
 		return ['applied' => count($selections), 'typicalCosts' => $typical, 'skipped' => $skipped, 'template' => $template['label']];
+	}
+
+	/**
+	 * 0.92.21: Artikel, die als fester oder vorgewählter Bestandteil in einem der gewählten Pakete stecken.
+	 * @param array<string, array> $byNumber Artikel nach Artikelnummer
+	 * @param list<int> $selectedIds
+	 * @return array<int, true>
+	 */
+	public static function packageComponentIds(array $byNumber, array $selectedIds): array {
+		$selected = array_flip(array_map('intval', $selectedIds));
+		$ids = [];
+		foreach ($byNumber as $article) {
+			if (!isset($selected[(int)($article['id'] ?? 0)]) || ($article['articleType'] ?? '') !== 'PAKET') {
+				continue;
+			}
+			foreach (($article['components'] ?? []) as $component) {
+				$optionalAlternative = (string)($component['altGroup'] ?? '') !== '' && empty($component['isDefault']);
+				if ((int)($component['articleId'] ?? 0) > 0 && !$optionalAlternative) {
+					$ids[(int)$component['articleId']] = true;
+				}
+			}
+		}
+		return $ids;
 	}
 
 	/** @return array{key:string,label:string,description:string,caseKinds:list<string>,orderType:string,burialVariantCode:string,withCeremony:string,articles:list<array{article:string,quantity:float}>,typicalCosts:bool,active:bool,sortOrder:int} */

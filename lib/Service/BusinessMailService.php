@@ -22,6 +22,7 @@ class BusinessMailService {
 		private CaseFileService $files,
 		private RecordService $records,
 		private AuditService $audit,
+		private ?OperatingModeService $operatingMode = null,
 	) {
 	}
 
@@ -30,12 +31,25 @@ class BusinessMailService {
 		$sender = trim(Util::getDefaultEmailAddress('no-reply'));
 		$mode = strtolower(trim((string)$this->config->getSystemValue('mail_smtpmode', '')));
 		$ready = filter_var($sender, FILTER_VALIDATE_EMAIL) !== false && in_array($mode, ['smtp', 'sendmail', 'qmail'], true);
+		// 0.92.17: Im Testbetrieb gehen Nachrichten nur an die eigene Adresse der angemeldeten Person.
+		$test = isset($this->operatingMode) ? $this->operatingMode->mailAvailability() : ['testMode' => false, 'testRedirect' => '', 'testReason' => ''];
+		$blocked = $ready && $test['testMode'] && $test['testRedirect'] === '';
 		return [
-			'enabled' => $ready,
+			'enabled' => $ready && !$blocked,
 			'sender' => $ready ? $sender : '',
-			'replyTo' => $ready ? $this->replyTo() : '',
-			'reason' => $ready ? '' : 'Nextcloud-Mailversand ist nicht konfiguriert oder der Systemabsender ist ungültig.',
-		];
+			'replyTo' => $ready ? ($test['testMode'] ? $test['testRedirect'] : $this->replyTo()) : '',
+			'reason' => $ready ? ($blocked ? $test['testReason'] : '') : 'Nextcloud-Mailversand ist nicht konfiguriert oder der Systemabsender ist ungültig.',
+		] + $test;
+	}
+
+	/**
+	 * 0.92.17: Empfänger, Betreff und Text für den tatsächlichen Versand (Testbetrieb: Umleitung an die eigene Adresse).
+	 * @return array{to:string, subject:string, body:string, replyTo:string, redirected:bool, originalRecipient:string}
+	 */
+	public function route(string $recipient, string $subject, string $body, string $replyTo): array {
+		return isset($this->operatingMode)
+			? $this->operatingMode->route($recipient, $subject, $body, $replyTo)
+			: ['to' => $recipient, 'subject' => $subject, 'body' => $body, 'replyTo' => $replyTo, 'redirected' => false, 'originalRecipient' => $recipient];
 	}
 
 	public function preview(array $case, int $recordId): array {
@@ -45,7 +59,7 @@ class BusinessMailService {
 			'caseId' => (int)$case['id'], 'caseNumber' => (string)$case['caseNumber'],
 			'recordId' => $recordId, 'title' => (string)$record['title'], 'documentStatus' => (string)$record['status'],
 			'fileId' => $file->getId(), 'fileName' => $file->getName(), 'fileSize' => strlen($content),
-			'fileSha256' => hash('sha256', $content), 'sender' => $availability['sender'], 'replyTo' => $availability['replyTo'],
+			'fileSha256' => hash('sha256', $content), 'sender' => $availability['sender'], 'replyTo' => $availability['replyTo'], 'testMode' => (bool)($availability['testMode'] ?? false), 'testRedirect' => (string)($availability['testRedirect'] ?? ''),
 			'enabled' => $availability['enabled'], 'reason' => $availability['reason'],
 		];
 	}
@@ -119,6 +133,8 @@ class BusinessMailService {
 		if ($prior !== null && mb_strlen($reason) < 5) {
 			throw new \InvalidArgumentException('Für einen weiteren Versand an dieselbe Adresse ist eine Begründung erforderlich. Prüfen Sie zuerst den Postausgang.');
 		}
+		// 0.92.17: Testbetrieb – an die eigene Adresse umleiten (vor dem Eintrag im Postausgang, damit ein Fehler nichts protokolliert).
+		$route = $this->route($recipient, $subject, $body, $availability['replyTo']);
 		$dedupeKey = hash('sha256', implode('|', [(int)$case['id'], $recordId, $recipient, $prior === null ? 'FIRST' : $key]));
 		$now = date('c');
 		$q = $this->db->getQueryBuilder();
@@ -149,12 +165,12 @@ class BusinessMailService {
 			$displayName = trim((string)($this->users->getUser()?->getDisplayName() ?? ''));
 			$displayName = mb_substr(trim(preg_replace('/[\r\n]+/', ' ', $displayName)), 0, 120);
 			$message->setFrom([$availability['sender'] => $displayName !== '' ? $displayName . ' via Bestatter' : 'Bestatter']);
-			if ($availability['replyTo'] !== '') {
-				$message->setReplyTo([$availability['replyTo'] => $displayName ?: $availability['replyTo']]);
+			if ($route['replyTo'] !== '') {
+				$message->setReplyTo([$route['replyTo'] => $displayName ?: $route['replyTo']]);
 			}
-			$message->setTo([$recipient]);
-			$message->setSubject($subject);
-			$message->setPlainBody($body);
+			$message->setTo([$route['to']]);
+			$message->setSubject($route['subject']);
+			$message->setPlainBody($route['body']);
 			$message->attach($this->mailer->createAttachment($content, $file->getName(), 'application/pdf'));
 			foreach ($extras as [$extraFile, $extraContent]) {
 				$message->attach($this->mailer->createAttachment($extraContent, $extraFile->getName(), 'application/pdf'));
@@ -165,10 +181,10 @@ class BusinessMailService {
 			}
 			$this->setStatus($id, 'ACCEPTED');
 			try {
-				$this->audit->log((int)$case['id'], 'MAIL_DISPATCH', $id, 'SMTP_ACCEPTED', null, ['recipient' => $recipient, 'recordId' => $recordId, 'fileSha256' => $hash, 'replyTo' => $availability['replyTo']] + ($extras !== [] ? ['attachments' => array_map(static fn (array $extra): array => ['fileName' => $extra[0]->getName(), 'fileSha256' => hash('sha256', $extra[1])], $extras)] : []));
+				$this->audit->log((int)$case['id'], 'MAIL_DISPATCH', $id, 'SMTP_ACCEPTED', null, ['recipient' => $recipient, 'recordId' => $recordId, 'fileSha256' => $hash, 'replyTo' => $route['replyTo']] + ($route['redirected'] ? ['testRedirect' => $route['to']] : []) + ($extras !== [] ? ['attachments' => array_map(static fn (array $extra): array => ['fileName' => $extra[0]->getName(), 'fileSha256' => hash('sha256', $extra[1])], $extras)] : []));
 			} catch (\Throwable) { /* The outbox remains authoritative if activity logging fails. */
 			}
-			return ['id' => $id, 'status' => 'ACCEPTED', 'idempotent' => false];
+			return ['id' => $id, 'status' => 'ACCEPTED', 'idempotent' => false, 'testRedirect' => $route['redirected'] ? $route['to'] : ''];
 		} catch (\Throwable $error) {
 			try {
 				$this->setStatus($id, 'UNCERTAIN');

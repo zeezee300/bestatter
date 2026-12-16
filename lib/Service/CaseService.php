@@ -27,7 +27,36 @@ class CaseService {
 		private ?OrderTypeService $orderTypes = null,
 		private ?PrecareService $precare = null,
 		private ?CaseNumberService $caseNumbers = null,
+		private ?ConfigurationService $configuration = null,
 	) {
+	}
+
+	/**
+	 * 0.92.21: Frist der Sterbefallanzeige aus dem Sterbedatum berechnen (RegistryDeadline, Land und Bundesland der Niederlassung).
+	 * Eine leere Frist wird gesetzt; eine berechnete Frist folgt einem geänderten Sterbedatum. Trägt jemand die Frist von Hand ein,
+	 * bleibt sie stehen (registry_due_date_auto = '0').
+	 */
+	private function applyRegistryDeadline(array $data, array $previous, string $caseKind): array {
+		if ($caseKind !== CaseKinds::DEATH) {
+			return $data;
+		}
+		$branch = null;
+		try {
+			$branch = $this->configuration?->branchByKey((string)($data['branch'] ?? $previous['branch'] ?? ''));
+		} catch (\Throwable) {
+			$branch = null;
+		}
+		$computed = RegistryDeadline::dueDate((string)($data['date_of_death'] ?? ''), (string)($branch['countryCode'] ?? 'DE'), (string)($branch['federalState'] ?? ''));
+		$due = trim((string)($data['registry_due_date'] ?? ''));
+		$previousDue = trim((string)($previous['registry_due_date'] ?? ''));
+		$wasAuto = (string)($previous['registry_due_date_auto'] ?? '') === '1';
+		if ($due === '' || ($wasAuto && $due === $previousDue)) {
+			$data['registry_due_date'] = $computed;
+			$data['registry_due_date_auto'] = $computed !== '' ? '1' : '';
+		} elseif ($due !== $previousDue) {
+			$data['registry_due_date_auto'] = '0';
+		}
+		return $data;
 	}
 
 	public function dashboard(): array {
@@ -158,7 +187,8 @@ class CaseService {
 				$values['branch'] = $branch;
 			}
 		}
-		$year = date('Y');
+		$data = $this->applyRegistryDeadline($data, [], $kind); // 0.92.21: Frist der Sterbefallanzeige schon bei der Anlage
+		$year = LocalTime::today('Y');
 		$lastError = null;
 
 		for ($attempt = 0; $attempt < self::NUMBER_RETRIES; $attempt++) {
@@ -324,6 +354,7 @@ class CaseService {
 		$data['last_name'] = $lastName;
 		$dateOfDeath = $this->normalizeDateOfDeath((string)($data['date_of_death'] ?? $case['dateOfDeath'] ?? ''));
 		$data['date_of_death'] = $dateOfDeath ?? '';
+		$data = $this->applyRegistryDeadline($data, (array)($case['masterData'] ?? []), (string)($case['caseKind'] ?? CaseKinds::DEATH));
 		$requestedCaseStatus = strtoupper(trim((string)($data['status'] ?? $case['status'])));
 		if ($requestedCaseStatus === 'ABGESCHLOSSEN' && strtoupper((string)$case['status']) !== 'ABGESCHLOSSEN') {
 			$this->assertClosable($id);
@@ -503,7 +534,7 @@ class CaseService {
 		$data['status'] = $status;
 		if ($status === 'ABGESCHLOSSEN') {
 			$data['close_reason'] = trim($reason) !== '' ? mb_substr(trim($reason), 0, 500) : (string)($data['close_reason'] ?? '');
-			$data['closed_at'] = (string)($data['closed_at'] ?? '') !== '' ? (string)$data['closed_at'] : date('Y-m-d');
+			$data['closed_at'] = (string)($data['closed_at'] ?? '') !== '' ? (string)$data['closed_at'] : LocalTime::today();
 		}
 		return $this->updateMasterData($id, $data);
 	}

@@ -154,16 +154,43 @@ final class FormTextExtractor {
 	public static function lines(string $text): array {
 		$text = str_replace(["\r\n", "\r", "\t"], ["\n", "\n", '  '], $text);
 		$text = preg_replace('/[ \x{00A0}]{2,}/u', "\n", $text) ?? $text;
-		$labels = implode('|', array_map(static fn (array $label): string => $label[0], self::LABELS));
-		$text = preg_replace('/(?<=\S)[ \x{00A0}]+(?=(?:' . $labels . ')\s*:)/iu', "\n", $text) ?? $text;
 		$lines = [];
-		foreach (explode("\n", $text) as $line) {
-			$line = trim(preg_replace('/\s+/u', ' ', $line) ?? $line, " \t|");
-			if ($line !== '') {
-				$lines[] = $line;
+		foreach (explode("\n", $text) as $row) {
+			foreach (self::splitEmbeddedLabels($row) as $line) {
+				$line = trim(preg_replace('/\s+/u', ' ', $line) ?? $line, " \t|");
+				if ($line !== '') {
+					$lines[] = $line;
+				}
 			}
 		}
 		return $lines;
+	}
+
+	/**
+	 * Eingebettete „Etikett:“ beginnen eine neue Spalte („Geburtsdatum: … Geburtsort: …“). 0.92.21: nicht, wenn das
+	 * eingebettete Etikett nur das Ende eines längeren Etiketts ist, das am Anfang derselben Spalte steht
+	 * („Vorname Auftraggeberin:“, „Beziehung zum Verstorbenen:“, „Telefon Auftraggeberin:“). Bis 0.92.20 wurde dort getrennt,
+	 * der Wert landete im falschen Feld („Vorname Auftraggeberin: Claudia“ → Nachname „Claudia“) oder ging verloren.
+	 *
+	 * @return list<string>
+	 */
+	private static function splitEmbeddedLabels(string $row): array {
+		$labels = implode('|', array_map(static fn (array $label): string => $label[0], self::LABELS));
+		if (!preg_match_all('/(?<=\S)[ \x{00A0}]+(?=(?:' . $labels . ')\s*:)/iu', $row, $matches, PREG_OFFSET_CAPTURE)) {
+			return [$row];
+		}
+		$parts = [];
+		$start = 0;
+		foreach ($matches[0] as [$space, $offset]) {
+			// Reicht das Etikett am Anfang der laufenden Spalte über diese Stelle hinaus, gehört das eingebettete Etikett dazu.
+			if (preg_match('/^\s*(?:' . $labels . ')\s*:/iu', substr($row, $start), $head) === 1 && strlen($head[0]) > $offset - $start) {
+				continue;
+			}
+			$parts[] = substr($row, $start, $offset - $start);
+			$start = $offset + strlen($space);
+		}
+		$parts[] = substr($row, $start);
+		return $parts;
 	}
 
 	/** @return array{0:string,1:string,2:?string}|null Ziel, Wert, neuer Abschnitt – „Etikett: Wert“ oder ein Etikett allein (Abschnittswechsel). */
@@ -306,7 +333,9 @@ final class FormTextExtractor {
 			case 'order_client_mobile':
 				return self::phone($value);
 			case 'order_client_relation': case 'civil_status': case 'religion':
-				return preg_match('/^\p{L}[\p{L}\- \/]{2,39}$/u', $value) && self::place($value) !== null ? self::capitalize($value) : null;
+				// 0.92.21: Auf Bögen stehen diese Angaben meist klein („verwitwet“, „evangelisch“); vor der Prüfung angleichen.
+				$value = self::capitalize($value);
+				return preg_match('/^\p{L}[\p{L}\- \/]{2,39}$/u', $value) && self::place($value) !== null ? $value : null;
 			case 'pension_insurance_number':
 				return preg_match('/^[A-Z0-9][A-Z0-9 ]{5,24}$/i', $value) && preg_match('/\d/', $value) ? strtoupper($value) : null;
 			case 'certificate_free_count': case 'certificate_paid_count':

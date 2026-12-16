@@ -3,6 +3,7 @@
 // Sterbefall (Vorschau, dann Übernahme), Hinweis auf passende Vorsorgen im Sterbefall, Herkunft im Sterbefall mit
 // Finanzierungen („ausgezahlt“), „Als Sterbefall weiterführen“ im Auftrag und Wiedervorlagen in der Arbeitsübersicht.
 import { caseKindOf } from './case-kinds.js'
+import { localDay } from './local-date.js'
 
 export const PRECARE_CASE_TABS = [['precare', 'Vorsorge'], ['funding', 'Finanzierung']]
 
@@ -189,7 +190,7 @@ export function createPrecareModule(ctx) {
 	function showEndDialog(target) {
 		const label = target === 'WIDERRUFEN' ? 'Widerruf' : 'Kündigung'
 		const element = modal(`<form class="bp-modal-card"><div class="bp-panel-head"><div><p class="bp-eyebrow">Vorsorge beenden</p><h2>${label} eintragen</h2><p class="bp-muted">Die Akte wird abgeschlossen; Finanzierungen, Dokumente und Verlauf bleiben erhalten. Die Frist der Aufbewahrungsrichtlinie beginnt mit diesem Datum.</p></div></div>
-			<div class="bp-form-grid bp-new-kind-grid"><label><span>Datum</span><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}" required></label><label class="bp-span-2"><span>Grund</span><textarea name="reason" rows="2" required minlength="3"></textarea></label></div>
+			<div class="bp-form-grid bp-new-kind-grid"><label><span>Datum</span><input type="date" name="date" value="${localDay()}" required></label><label class="bp-span-2"><span>Grund</span><textarea name="reason" rows="2" required minlength="3"></textarea></label></div>
 			<div class="bp-actions"><button type="button" class="bp-secondary" data-close-modal>Abbrechen</button><button type="submit" class="bp-danger">${label} eintragen</button></div></form>`)
 		const form = element.querySelector('form')
 		form.onsubmit = async (event) => {
