@@ -2466,13 +2466,15 @@ class DocumentService {
 			return false;
 		}
 		$actual = (string)($values['{{' . $match[1] . '}}'] ?? '');
-		if (isset($match[2]) && $match[2] !== '') {
+		// Gruppe 2 ist nur gesetzt, wenn „= Wert“ angegeben ist (mindestens ein Zeichen).
+		if (isset($match[2])) {
 			return mb_strtoupper(trim($actual)) === mb_strtoupper(trim($match[2]));
 		}
 		return trim($actual) !== '' && !in_array(mb_strtolower(trim($actual)), ['0', 'false', 'nein'], true);
 	}
 
 	private static function resolveConditionalContainer(\DOMNode $container, array $values): void {
+		// 0.93.3: Rahmen als Arrays statt stdClass – PHPStan erkennt die gesammelten Knoten (vorher „leere Liste“).
 		$root = [];
 		$stack = [];
 		$children = [];
@@ -2485,34 +2487,35 @@ class DocumentService {
 				if ($stack === []) {
 					$root[] = $child;
 				} else {
-					$frame = $stack[count($stack) - 1];
-					$frame->inElse ? $frame->otherwise[] = $child : $frame->then[] = $child;
+					$top = count($stack) - 1;
+					$stack[$top][$stack[$top]['inElse'] ? 'otherwise' : 'then'][] = $child;
 				}
 				continue;
 			}
 			if (str_starts_with($control, '{{#if')) {
-				$stack[] = (object)['control' => $control, 'inElse' => false, 'then' => [], 'otherwise' => []];
+				$stack[] = ['control' => $control, 'inElse' => false, 'then' => [], 'otherwise' => []];
 				continue;
 			}
 			if ($stack === []) {
 				throw new \InvalidArgumentException('Dokumentvorlage: Bedingungsblock ohne öffnendes {{#if}}.');
 			}
-			$frame = $stack[count($stack) - 1];
+			$top = count($stack) - 1;
 			if ($control === 'else') {
-				if ($frame->inElse) {
+				if ($stack[$top]['inElse']) {
 					throw new \InvalidArgumentException('Dokumentvorlage: doppeltes {{else}} in einem Bedingungsblock.');
 				}
-				$frame->inElse = true;
+				$stack[$top]['inElse'] = true;
 				continue;
 			}
-			array_pop($stack);
-			$chosen = self::conditionalMatches($frame->control, $values) ? $frame->then : $frame->otherwise;
+			$frame = array_pop($stack);
+			$chosen = self::conditionalMatches($frame['control'], $values) ? $frame['then'] : $frame['otherwise'];
 			if ($stack === []) {
 				array_push($root, ...$chosen);
 			} else {
-				$parent = $stack[count($stack) - 1];
+				$parent = count($stack) - 1;
+				$branch = $stack[$parent]['inElse'] ? 'otherwise' : 'then';
 				foreach ($chosen as $chosenChild) {
-					$parent->inElse ? $parent->otherwise[] = $chosenChild : $parent->then[] = $chosenChild;
+					$stack[$parent][$branch][] = $chosenChild;
 				}
 			}
 		}

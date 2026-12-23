@@ -351,7 +351,7 @@ final class RequiredDocumentRules {
 		$result = [];
 		foreach ($keys as $key) {
 			if (!$has($key)) {
-				$result[] = ['key' => $key, 'label' => self::FIELD_LABELS[$key] ?? $key];
+				$result[] = ['key' => $key, 'label' => self::FIELD_LABELS[$key]];
 			}
 		}
 		return $result;

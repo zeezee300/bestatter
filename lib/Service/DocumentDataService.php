@@ -85,7 +85,7 @@ class DocumentDataService {
 			if (DocumentDataExtractor::isDateField($field)) {
 				$date = DocumentDataExtractor::parseDate($value);
 				if ($date === null) {
-					throw new \InvalidArgumentException('„' . (DocumentDataExtractor::FIELD_LABELS[$field] ?? $field) . '“: bitte ein Datum wie 12.08.1964 angeben.');
+					throw new \InvalidArgumentException('„' . DocumentDataExtractor::FIELD_LABELS[$field] . '“: bitte ein Datum wie 12.08.1964 angeben.');
 				}
 				$value = $date;
 			}

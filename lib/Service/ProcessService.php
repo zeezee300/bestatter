@@ -143,7 +143,7 @@ class ProcessService {
 			],
 			// Prüfregel „Terminart ohne Folgeablauf“: auf diese Terminarten reagiert kein aktiver Schritt.
 			'unusedPresets' => array_values(array_map(static fn (array $preset): string => $preset['label'], array_filter($presets, function (array $preset): bool {
-				$candidate = ['presetKey' => $preset['key'], 'transportKind' => (string)($preset['transportKind'] ?? '')];
+				$candidate = ['presetKey' => $preset['key'], 'transportKind' => $preset['transportKind']];
 				foreach ($this->activeSteps() as $step) {
 					if (self::matchesAnyPreset($candidate, (array)$step['trigger']['presetKeys']) || TransportOrderRules::scheduleMatchesPreset($candidate, (string)$step['complete']['presetKey'])) {
 						return false;
