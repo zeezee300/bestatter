@@ -87,6 +87,8 @@ class GroupwareService {
 			$meta = $this->enrichTaskMeta($meta, $caseId, $uid, (int)($record['id'] ?? 0));
 		} elseif (($record['type'] ?? '') === 'schedule') {
 			$meta = $this->enrichScheduleMeta($meta);
+			// 0.92.29: Fremde Anhänge aus dem aktuellen Kalenderobjekt übernehmen; eigene Transportanhänge nicht.
+			$meta['calendarForeignAttachments'] = $this->calendarForeignAttachmentsForUpdate($uid, $meta);
 		}
 
 		try {
@@ -438,6 +440,25 @@ class GroupwareService {
 		if ($existing !== null) {
 			$parsed['data'] = $this->mergeLocalMeta($type, is_array($existing['data'] ?? null) ? $existing['data'] : [], $parsed['data']);
 		}
+		if ($type === 'schedule') {
+			// 0.92.29: Den eigenen Kalenderanhang (aktuelle oder frühere App-Kennung) nicht als Benutzerangabe
+			// übernehmen. Fremde ATTACH-Zeilen bleiben für das nächste Schreiben erhalten.
+			$attachments = is_array($parsed['data']['_calendarAttachments'] ?? null) ? $parsed['data']['_calendarAttachments'] : [];
+			$document = is_array($parsed['data']['transport']['document'] ?? null) ? $parsed['data']['transport']['document'] : [];
+			$ownIds = array_values(array_unique(array_filter([
+				(int)($parsed['data']['_transportCalendarFileId'] ?? 0),
+				(int)($document['pdfFileId'] ?? 0),
+				(int)($document['fileId'] ?? 0),
+			], static fn (int $id): bool => $id > 0)));
+			$foreign = [];
+			foreach ($attachments as $attachment) {
+				if (!in_array((int)($attachment['fileId'] ?? 0), $ownIds, true)) {
+					$foreign[] = (string)($attachment['raw'] ?? '');
+				}
+			}
+			$parsed['data']['calendarForeignAttachments'] = array_values(array_unique(array_filter($foreign)));
+		}
+		unset($parsed['data']['_calendarAttachments'], $parsed['data']['_transportCalendarFileId']);
 		$parsed['data']['nextcloud'] = [
 			'uid' => $parsed['uid'],
 			'ownerUid' => $ownerUid,
@@ -693,6 +714,12 @@ class GroupwareService {
 		if ($type === 'schedule' && ($meta['resourceSummary'] ?? []) !== []) {
 			$descriptionParts[] = 'Ressourcen: ' . implode('; ', array_map(static fn (mixed $entry): string => SchedulingRules::resourceLabel(is_array($entry) ? $entry : ['name' => (string)$entry]), (array)$meta['resourceSummary']));
 		}
+		// 0.92.24: Transportauftrag – Strecke, Kilometer und Link auf das PDF
+		if ($type === 'schedule') {
+			foreach (TransportOrderRules::calendarLines($meta) as $line) {
+				$descriptionParts[] = $line;
+			}
+		}
 		if ($userDescription !== '') {
 			$descriptionParts[] = '';
 			$descriptionParts[] = $userDescription;
@@ -711,6 +738,21 @@ class GroupwareService {
 			. 'X-BESTATTER-CASE-PERSON:' . $this->escape((string)($meta['casePersonName'] ?? '')) . "\r\n"
 			. 'X-BESTATTER-RECORD-TITLE:' . $this->escape($this->stripCasePrefix($title)) . "\r\n"
 			. 'X-BESTATTER-RECORD-TYPE:' . strtoupper($type) . "\r\n";
+		if ($type === 'schedule') {
+			// 0.92.29: Echter PDF-Anhang des aktuellen Transportauftrags, Link bleibt in der Beschreibung.
+			$attachment = TransportOrderRules::calendarAttachment($meta);
+			if ($attachment !== null) {
+				$ics .= TransportOrderRules::foldICalLine($attachment['line']) . "\r\n"
+					. TransportOrderRules::CALENDAR_TRANSPORT_FILE_PROPERTY . ':' . $attachment['fileId'] . "\r\n";
+			}
+			// Von Hand ergänzte/fremde Anhänge bleiben beim Schreiben erhalten; sie werden nie als eigener Auftrag ersetzt.
+			foreach ((array)($meta['calendarForeignAttachments'] ?? []) as $foreignLine) {
+				$clean = trim(str_replace(["\r", "\n"], '', (string)$foreignLine));
+				if (preg_match('/^ATTACH(?:;|:)/i', $clean)) {
+					$ics .= TransportOrderRules::foldICalLine($clean) . "\r\n";
+				}
+			}
+		}
 		if ($type === 'task') {
 			$ics .= 'X-BESTATTER-ASSIGNEE-UID:' . $this->escape((string)($meta['assigneeUid'] ?? '')) . "\r\n"
 				. 'X-BESTATTER-ASSIGNEE-NAME:' . $this->escape((string)($meta['assigneeName'] ?? '')) . "\r\n";
@@ -759,6 +801,7 @@ class GroupwareService {
 			&& !str_starts_with($line, 'Zuständig: ')
 			&& !str_starts_with($line, 'In Bestatter bearbeiten: ')
 			&& !str_starts_with($line, 'Ressourcen: ')
+			&& array_filter(TransportOrderRules::CALENDAR_PREFIXES, static fn (string $prefix): bool => str_starts_with($line, $prefix)) === []
 		));
 		$description = trim(implode("\n", $descriptionLines));
 		$assigneeUid = $this->unescape($this->property($ics, 'X-BESTATTER-ASSIGNEE-UID'));
@@ -806,6 +849,8 @@ class GroupwareService {
 				'bufferAfterMinutes' => $bufferAfterMinutes,
 				'resourceKeys' => $resourceKeys,
 				'workflowUrl' => $workflowUrl,
+				'_calendarAttachments' => $type === 'schedule' ? TransportOrderRules::parseCalendarAttachments($ics) : [],
+				'_transportCalendarFileId' => $type === 'schedule' ? TransportOrderRules::calendarTransportFileId($ics) : 0,
 			],
 		];
 	}
@@ -940,6 +985,70 @@ class GroupwareService {
 			}
 		}
 		return 'updated';
+	}
+
+	/**
+	 * 0.92.29: Fremde Anhänge für das nächste Schreiben. Bevorzugt wird das aktuelle Kalenderobjekt gelesen,
+	 * damit eine seit dem letzten Abgleich von Hand ergänzte Datei nicht verloren geht. Gelingt das Lesen
+	 * nicht, bleiben die zuletzt eingelesenen fremden Anhänge aus den lokalen Daten erhalten.
+	 * @return list<string>
+	 */
+	private function calendarForeignAttachmentsForUpdate(string $uid, array $meta): array {
+		$raw = $this->existingCalendarIcs($uid, $meta);
+		if ($raw !== '') {
+			$document = is_array($meta['transport']['document'] ?? null) ? $meta['transport']['document'] : [];
+			$ownIds = array_values(array_unique(array_filter([
+				(int)($document['pdfFileId'] ?? 0),
+				(int)($document['fileId'] ?? 0),
+			], static fn (int $id): bool => $id > 0)));
+			return TransportOrderRules::foreignCalendarAttachments($raw, $ownIds);
+		}
+		$lines = [];
+		foreach ((array)($meta['calendarForeignAttachments'] ?? []) as $line) {
+			$clean = trim(str_replace(["\r", "\n"], '', (string)$line));
+			if (preg_match('/^ATTACH(?:;|:)/i', $clean)) {
+				$lines[] = $clean;
+			}
+		}
+		return array_values(array_unique($lines));
+	}
+
+	/** Aktuelles iCalendar-Objekt zum Termin (bevorzugt der gespeicherte Kalender), leer wenn nicht lesbar. */
+	private function existingCalendarIcs(string $uid, array $meta): string {
+		if ($uid === '') {
+			return '';
+		}
+		$ownerUid = (string)($meta['nextcloud']['ownerUid'] ?? '');
+		if ($ownerUid === '') {
+			try {
+				$ownerUid = $this->currentUserId();
+			} catch (\Throwable) {
+				return '';
+			}
+		}
+		try {
+			$calendars = $this->calendarManager->getCalendarsForPrincipal($this->principal($ownerUid));
+		} catch (\Throwable) {
+			return '';
+		}
+		$preferred = (string)($meta['nextcloud']['calendarKey'] ?? '');
+		if ($preferred !== '') {
+			usort($calendars, static fn (ICalendar $left, ICalendar $right): int => ((string)$left->getKey() === $preferred ? 0 : 1) <=> ((string)$right->getKey() === $preferred ? 0 : 1));
+		}
+		foreach ($calendars as $calendar) {
+			try {
+				$matches = $calendar->search('', [], ['uid' => $uid], 1);
+				if ($matches !== []) {
+					$raw = $this->calendarData($matches[0]);
+					if ($raw !== '') {
+						return $raw;
+					}
+				}
+			} catch (\Throwable) {
+				// Anderer Kalender bzw. Objekt nicht lesbar; der lokale Stand bleibt als Rückfall.
+			}
+		}
+		return '';
 	}
 
 	/** Felder, die ein Kalenderobjekt des jeweiligen Typs gar nicht trägt, bleiben aus den App-Daten erhalten. */

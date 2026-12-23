@@ -2,6 +2,7 @@
 // Fachmodule liegen in src/app/ und src/modules/. Alle Teile teilen sich ein Kontextobjekt; Funktionen anderer Teile
 // werden erst beim Aufruf aus dem Kontext gelesen, daher spielt die Reihenfolge des Zusammenbaus keine Rolle.
 import { createUi } from './modules/ui.js'
+import { createDialogManager } from './modules/dialog.js' // 0.92.27: gemeinsamer Dialograhmen
 import { readWorkspace } from './modules/workspace.js'
 import { createUrls } from './app/urls.js'
 import { createInitialState } from './app/state.js'
@@ -35,12 +36,22 @@ import { createModules } from './app/modules.js'
 				})[char],
 		)
 	const ui = createUi(root, esc)
+	// 0.92.27: Der Rahmen beobachtet alle Fenster (auch Rückfragen der ui.js) und liefert die gemeinsamen Schließregeln.
+	const dialogs = createDialogManager({
+		esc,
+		view: window,
+		confirmDiscard: (question) => ui.confirmAction({
+			title: question, message: 'Nicht gespeicherte Eingaben gehen verloren.',
+			confirmLabel: 'Verwerfen', cancelLabel: 'Weiter bearbeiten', danger: true,
+		}),
+	})
 	const { notifySuccess, notifyError, notifyWarning, beginLoading, confirmAction, promptAction, enhanceAccessibility } = ui
 	const context = {
 		root,
 		state,
 		esc,
 		ui,
+		dialogs,
 		notifySuccess,
 		notifyError,
 		notifyWarning,

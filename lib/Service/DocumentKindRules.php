@@ -248,6 +248,17 @@ final class DocumentKindRules {
 		'FRIEDHOFSBESCHEID' => ['friedhofsbescheid', 'grabnutzungsrecht'],
 		'KREMATORIUMSNACHWEIS' => ['einäscherungsbescheinigung', 'kremierungsnachweis'],
 		'TRAUERDRUCK' => ['traueranzeige', 'trauerkarte'],
+		// 0.92.23: Unterlagen je Familienstand
+		'PERSONALAUSWEIS' => ['personalausweis', 'reisepass', 'identity card'],
+		'GEBURTSURKUNDE' => ['geburtsurkunde', 'abstammungsurkunde', 'geburtenregister'],
+		'HEIRATSURKUNDE' => ['heiratsurkunde', 'eheurkunde', 'eheregister'],
+		'LEBENSPARTNERSCHAFTSURKUNDE' => ['lebenspartnerschaftsurkunde', 'lebenspartnerschaftsregister'],
+		'SCHEIDUNGSURTEIL' => ['scheidungsurteil', 'scheidungsbeschluss', 'wird geschieden'],
+		'MELDEBESCHEINIGUNG' => ['meldebescheinigung', 'aufenthaltsbescheinigung'],
+		'VORSORGEVERTRAG' => ['bestattungsvorsorgevertrag', 'vorsorgevertrag', 'treuhandvertrag'],
+		'VERSICHERUNGSPOLICE' => ['versicherungsschein', 'sterbegeldversicherung', 'lebensversicherung'],
+		'KRANKENVERSICHERTENKARTE' => ['gesundheitskarte', 'versichertenkarte'],
+		'GRABURKUNDE' => ['graburkunde', 'grabbrief'],
 	];
 
 	/**

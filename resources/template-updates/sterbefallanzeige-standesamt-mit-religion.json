@@ -1,0 +1,10 @@
+{
+  "templateKey": "STERBEFALLANZEIGE_STANDESAMT",
+  "description": "Änderung „Geschlecht als Pflichtangabe ergänzen, Religion entfernen“",
+  "ifUnchanged": {
+    "required_fields": ["first_name", "last_name", "religion", "date_of_death_or_interval", "registry_office", "place_of_death"]
+  },
+  "set": {
+    "required_fields": ["first_name", "last_name", "gender", "date_of_death_or_interval", "registry_office", "place_of_death"]
+  }
+}

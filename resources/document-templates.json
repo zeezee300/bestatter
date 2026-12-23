@@ -7,7 +7,7 @@
       "name": "Sterbefallanzeige – Arbeitsentwurf für das Standesamt",
       "category": "Behörde",
       "file": "STERBEFALLANZEIGE_STANDESAMT_BEARBEITBAR.docx",
-      "template_version": 3,
+      "template_version": 4,
       "description": "Zweiseitiger, klar gegliederter DOCX-Arbeitsentwurf nach dem Layoutprinzip einer schriftlichen Sterbefallanzeige. Kein amtliches Universalformular und kein elektronischer Behördenversand.",
       "active": true,
       "sort_order": 1,
@@ -35,11 +35,6 @@
           "key": "nachweise",
           "label": "Vorliegende bzw. nachzureichende Nachweise",
           "default": "Todesbescheinigung; Geburtsurkunde; Nachweis zum letzten Wohnsitz; ggf. Ehe-/Lebenspartnerschaftsurkunde und Auflösungsnachweis",
-          "required": false
-        },
-        {
-          "key": "religion",
-          "label": "Religions- oder Weltanschauungsgemeinschaft",
           "required": false
         },
         {
@@ -108,6 +103,7 @@
       "required_fields": [
         "first_name",
         "last_name",
+        "gender",
         "date_of_death_or_interval",
         "registry_office",
         "place_of_death"
@@ -186,6 +182,23 @@
         "last_name"
       ],
       "output_subfolder": "01 Stammdaten",
+      "supports_pdf": true
+    },
+    {
+      "key": "UNTERLAGEN_ANGEHOERIGE",
+      "name": "Benötigte Unterlagen (für Angehörige)",
+      "category": "Stammdaten",
+      "description": "Liste der noch fehlenden Unterlagen je Familienstand zum Mitgeben oder Versenden an die Angehörigen (Customizing → Erforderliche Unterlagen).",
+      "active": true,
+      "sort_order": 2,
+      "fields": [],
+      "sections": [],
+      "file": "UNTERLAGEN_ANGEHOERIGE.docx",
+      "required_fields": [
+        "first_name",
+        "last_name"
+      ],
+      "output_subfolder": "04 Korrespondenz",
       "supports_pdf": true
     },
     {
@@ -596,6 +609,23 @@
         "recipient_address"
       ],
       "output_subfolder": "04 Korrespondenz",
+      "supports_pdf": true
+    },
+    {
+      "key": "TRANSPORTAUFTRAG",
+      "name": "Transportauftrag",
+      "category": "Auftrag",
+      "description": "Fahrauftrag zu einem Termin mit Transportart: Abhol- und Zielort, Ansprechpartner, Kilometer; je nach Transportart darunter das Übernahmeprotokoll für Verstorbene, der Urnenbegleitschein mit Übergabe-Unterschrift für Urnen oder der Lieferschein mit Positionen und „Empfang bestätigt“ für Waren und Ausstattung. Am besten im Termin mit „Transportauftrag erzeugen“ anlegen – dann sind die Angaben des Termins eingetragen.",
+      "active": true,
+      "sort_order": 7,
+      "fields": [],
+      "sections": [],
+      "file": "TRANSPORTAUFTRAG.docx",
+      "required_fields": [
+        "first_name",
+        "last_name"
+      ],
+      "output_subfolder": "02 Auftrag",
       "supports_pdf": true
     }
   ]

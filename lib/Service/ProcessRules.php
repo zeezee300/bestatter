@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Service;
 
+require_once __DIR__ . '/RegistryDeadline.php';
+
 /**
  * Reine, zustandslose Fachregeln der Ablaufvorlagen (0.66.0).
  *
@@ -53,6 +55,8 @@ final class ProcessRules {
 		'DATE_REACHED' => 'Datum erreicht',
 		'LABEL_SET' => 'Marker gesetzt',
 		'LABEL_REMOVED' => 'Marker entfernt',
+		// 0.92.23: je erforderliche Unterlage ein Schritt (Familienstand, Customizing → Erforderliche Unterlagen)
+		'REQUIRED_DOCUMENT' => 'je erforderliche Unterlage',
 		// 0.89.7: Vorsorge (Schritte C/D)
 		'PRECARE_CONTRACT_SIGNED' => 'Vorsorgevertrag abgeschlossen',
 		'PRECARE_FUNDING_ACTIVE' => 'Vorsorge-Finanzierung aktiv',
@@ -96,6 +100,8 @@ final class ProcessRules {
 		'TRIGGER' => 'Auslösung',
 		'CASE_CREATED' => 'Fallanlage',
 		'DEATH_DATE' => 'Sterbedatum',
+		// 0.92.26: gesetzliche Frist der Sterbefallanzeige aus masterData.registry_due_date; leer = Auslösung
+		'REGISTRY_DUE' => 'Frist der Sterbefallanzeige',
 		'CEREMONY' => 'Trauerfeier',
 		'BURIAL' => 'Beisetzung',
 	];
@@ -146,6 +152,8 @@ final class ProcessRules {
 		'PAYMENT_RECEIVED' => 'Schlussrechnung bezahlt',
 		'LABEL_SET' => 'Marker gesetzt',
 		'LABEL_REMOVED' => 'Marker entfernt',
+		// 0.92.23: Unterlage liegt vor bzw. ist geklärt, oder „Unterlagen vollständig“ ist gesetzt
+		'REQUIRED_DOCUMENT_DONE' => 'Unterlage liegt vor oder ist geklärt',
 		// 0.89.7: Vorsorge
 		'PRECARE_CONTRACT_SIGNED' => 'Vorsorgevertrag abgeschlossen',
 		'PRECARE_FUNDING_ACTIVE' => 'Vorsorge-Finanzierung aktiv',
@@ -575,9 +583,10 @@ final class ProcessRules {
 
 	/**
 	 * Fälligkeit aus Bezugsdatum und Versatz; nie in der Vergangenheit (Befund 7 der Analyse
-	 * vom 2026-09-24). Liefert [Y-m-d\T09:00, kurzfristig?].
+	 * vom 2026-09-24). 0.93.1: Fällt die Frist auf Sa/So oder einen gesetzlichen Feiertag des
+	 * Länderprofils, rückt sie auf den nächsten Werktag. Liefert [Y-m-d\T09:00, kurzfristig?].
 	 */
-	public static function dueDate(?string $anchor, int $offsetDays, string $today): array {
+	public static function dueDate(?string $anchor, int $offsetDays, string $today, string $countryCode = 'DE', string $federalState = ''): array {
 		$zone = new \DateTimeZone('Europe/Berlin');
 		$todayDate = new \DateTimeImmutable(substr($today, 0, 10), $zone);
 		$base = $todayDate;
@@ -593,6 +602,10 @@ final class ProcessRules {
 		if ($due < $todayDate) {
 			$due = $todayDate;
 			$shortNotice = true;
+		}
+		$workingDay = RegistryDeadline::nextWorkingDay($due->format('Y-m-d'), $countryCode, $federalState);
+		if ($workingDay !== '') {
+			$due = new \DateTimeImmutable($workingDay, $zone);
 		}
 		return [$due->format('Y-m-d') . 'T09:00', $shortNotice];
 	}
@@ -1011,5 +1024,50 @@ final class ProcessRules {
 			}
 			return '"' . str_replace('"', '""', $value) . '"';
 		}, $values));
+	}
+
+	/**
+	 * 0.93.2: Übernimmt ein aktiver Ablaufschritt die Rückmeldung zu einer versendeten Abmeldung der Vorlage $templateKey?
+	 * Direkt: Auslöser „Abmeldung versendet“ (leere Vorlagenbindung oder dieselbe Vorlage). Mittelbar: Auslöser
+	 * „Schritt erledigt“ auf einen aktiven Schritt derselben Ablaufvorlage, der mit „Abmeldung versendet“ für diese
+	 * Vorlage erledigt wird. Zeilen wie aus bestatter_process_steps (active, archived, template_active, template_id,
+	 * step_key, trigger_json, complete_json); fehlende Spalten gelten als leer.
+	 *
+	 * @param list<array<string,mixed>> $rows
+	 */
+	public static function coversDeregistrationFeedback(array $rows, string $templateKey): bool {
+		$templateKey = strtoupper(trim($templateKey));
+		$matches = static function (array $condition) use ($templateKey): bool {
+			$wanted = strtoupper(trim((string)($condition['templateKey'] ?? '')));
+			return $wanted === '' || $wanted === $templateKey;
+		};
+		$active = [];
+		foreach ($rows as $row) {
+			if (!(bool)($row['active'] ?? false) || (bool)($row['archived'] ?? false) || !(bool)($row['template_active'] ?? false)) {
+				continue;
+			}
+			$trigger = json_decode((string)($row['trigger_json'] ?? ''), true);
+			$complete = json_decode((string)($row['complete_json'] ?? ''), true);
+			$active[] = ['template' => (string)($row['template_id'] ?? ''), 'key' => strtoupper(trim((string)($row['step_key'] ?? ''))), 'trigger' => is_array($trigger) ? $trigger : [], 'complete' => is_array($complete) ? $complete : []];
+		}
+		$sendingSteps = [];
+		foreach ($active as $step) {
+			if (strtoupper(trim((string)($step['trigger']['type'] ?? ''))) === 'DEREGISTRATION_SENT' && $matches($step['trigger'])) {
+				return true;
+			}
+			if ($step['key'] !== '' && strtoupper(trim((string)($step['complete']['type'] ?? ''))) === 'DEREGISTRATION_SENT' && $matches($step['complete'])) {
+				$sendingSteps[$step['template'] . '|' . $step['key']] = true;
+			}
+		}
+		foreach ($active as $step) {
+			if (strtoupper(trim((string)($step['trigger']['type'] ?? ''))) !== 'STEP_DONE') {
+				continue;
+			}
+			$previous = strtoupper(trim((string)($step['trigger']['stepKey'] ?? '')));
+			if ($previous !== '' && isset($sendingSteps[$step['template'] . '|' . $previous])) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

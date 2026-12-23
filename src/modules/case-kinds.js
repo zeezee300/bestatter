@@ -100,7 +100,7 @@ export const PRECARE_SECTIONS = {
 		['Persönliche Angaben', ['salutation', 'title', 'first_name', 'additional_first_names', 'last_name', 'birth_name', 'profession']],
 		['Geburt', ['date_of_birth', 'birth_place', 'birth_registry_office']],
 		['Anschrift', ['last_residence', 'last_residence_postal_code', 'last_residence_city', 'last_residence_country']],
-		['Familie und Zugehörigkeit', ['gender', 'civil_status', 'religion', 'religion_disclosure', 'nationality']],
+		['Familie und Zugehörigkeit', ['gender', 'civil_status', 'religion', 'nationality']],
 		['Ehepartner/in', ['spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'spouse_date_of_death', 'spouse_death_place']], ['Ehe / Lebenspartnerschaft', ['marriage_date', 'marriage_place', 'partnership_date', 'divorce_date']],
 		['Rentenversicherung', ['pension_insurance_number', 'pension_institution']],
 	],

@@ -231,6 +231,7 @@ export function createCaseGuidance(ctx) {
 		if (ctx.loadProcess) await ctx.loadProcess(state.currentCase.id)
 		const count = (state.process?.phases || []).flatMap((phase) => phase.steps || []).filter((view) => ['open', 'overdue'].includes(view.state)).length
 		if (count) ctx.notifySuccess(`Fall ${state.currentCase.caseNumber} angelegt – ${count} ${count === 1 ? 'Aufgabe' : 'Aufgaben'} aus dem Ablauf entstanden. Details in der Übersicht.`)
+		return count
 	}
 
 	function bindNotices() {

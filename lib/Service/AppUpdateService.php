@@ -191,6 +191,7 @@ class AppUpdateService {
 		$state = $this->state();
 		$latest = is_array($state['latest'] ?? null) ? $state['latest'] : null;
 		$available = $latest !== null && version_compare((string)$latest['version'], Application::VERSION, '>');
+		$installedNewer = $latest !== null && version_compare((string)$latest['version'], Application::VERSION, '<');
 		$compatibility = $latest !== null ? $this->compatibility($latest) : ['compatible' => true, 'note' => ''];
 		$history = json_decode((string)$this->config->getAppValue(Application::APP_ID, 'update_history', '[]'), true);
 		return [
@@ -204,6 +205,7 @@ class AppUpdateService {
 			'error' => (string)($state['error'] ?? ''),
 			'latest' => $latest,
 			'available' => $available,
+			'installedNewer' => $installedNewer,
 			'security' => $available && ($latest['urgency'] ?? '') === 'security',
 			'compatible' => $compatibility['compatible'],
 			'compatibilityNote' => $compatibility['note'],
@@ -232,6 +234,9 @@ class AppUpdateService {
 			$message = ($status['security'] ? 'Sicherheitsupdate: ' : '') . 'Version ' . $latest['version'] . ' ist verfügbar (installiert ' . $status['installedVersion'] . ').'
 				. ($status['compatible'] ? '' : ' ' . $status['compatibilityNote']);
 			return ['status' => 'WARN', 'message' => $message, 'hint' => ($status['security'] ? 'Bitte zeitnah einspielen. ' : '') . 'Eingespielt wird auf dem Server: bin/bestatter-update.sh --latest (erst Probelauf, dann mit --execute). Die App aktualisiert sich nicht selbst.', 'details' => $details];
+		}
+		if ($status['installedNewer']) {
+			return ['status' => 'OK', 'message' => 'Installiert ist eine neuere Version als die zuletzt veröffentlichte (installiert: ' . $status['installedVersion'] . ', zuletzt veröffentlicht: ' . $status['latest']['version'] . ').', 'hint' => 'Die Versionsdatei nennt eine ältere Version als die installierte App; die Angaben der letzten Veröffentlichung sind daher nicht maßgeblich.', 'details' => $details];
 		}
 		$lastSuccess = $status['lastSuccessAt'] !== '' ? (int)strtotime($status['lastSuccessAt']) : 0;
 		if ($status['error'] !== '' && ($lastSuccess === 0 || time() - $lastSuccess > self::STALE_DAYS * 86400)) {

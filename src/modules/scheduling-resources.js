@@ -23,6 +23,9 @@ export const SUGGESTED_TYPES = {
 	AUFBAHRUNG: ['ROOM', 'EQUIPMENT'],
 	ABSCHIEDNAHME: ['ROOM', 'EQUIPMENT'],
 	UEBERFUEHRUNG: ['VEHICLE', 'EQUIPMENT'],
+	URNENTRANSPORT: ['VEHICLE'],
+	TRANSPORT_BLUMENSCHMUCK: ['VEHICLE'],
+	TRANSPORT_AUSSTATTUNG: ['VEHICLE'],
 	BERATUNG: ['ROOM'],
 	BEHOERDENTERMIN: ['VEHICLE'],
 	INTERNE_TAETIGKEIT: ['CHAPEL', 'ROOM', 'VEHICLE', 'EQUIPMENT'],
@@ -114,7 +117,10 @@ export function groupByType(resources, resourceTypes) {
 /** Bisher gewählte Ressourcen, die für die Terminart (bzw. die Niederlassung) nicht (mehr) vorgesehen sind. */
 export function droppedKeys(type, selectedKeys, resources, previousKeys = [], branchKey = '') {
 	const offered = offeredResources(type, resources, previousKeys, branchKey).map((resource) => resource.key)
-	return normalizeKeys(selectedKeys).filter((key) => !offered.includes(key))
+	// 0.93.2: Schlüssel ohne vorhandene Ressource (z. B. Beispielschlüssel des Standardpakets) still verwerfen – sie
+	// stehen nicht zur Auswahl und werden nie gespeichert; gemeldet werden nur vorhandene, hier nicht zulässige Ressourcen.
+	const known = new Set((resources || []).map((resource) => resource.key))
+	return normalizeKeys(selectedKeys).filter((key) => known.has(key) && !offered.includes(key))
 }
 
 /** Vorschlag „zulässig“: mitgelieferte Terminarten nach Ressourcentyp, eigene nach Pflichtbedarf. */

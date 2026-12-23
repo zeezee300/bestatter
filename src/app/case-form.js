@@ -73,6 +73,9 @@ export function createCaseForm(context) {
 					updateCaseHeading()
 				}
 				state.caseCompleteness = await api(`${apiBase}/cases/${state.currentCase.id}/completeness`, { feedback: false })
+				// 0.93.1: „!“, Hinweise und Zähler aus dem gespeicherten Stand; berechnete Frist/Merker im Formular nachziehen.
+				context.refreshNeededMarks?.(state.currentCase?.masterData || null)
+				context.syncRegistryDeadlineField?.()
 				const warnings = Array.isArray(state.currentCase.validationWarnings) ? state.currentCase.validationWarnings : []
 				stateLabel.textContent = warnings.length ? `Gespeichert – Hinweis: ${warnings.join(' ')}` : 'Gespeichert'
 				stateLabel.dataset.state = warnings.length ? 'warning' : 'saved'
@@ -95,14 +98,35 @@ export function createCaseForm(context) {
 				state.createInFlight = false
 			}
 		})
+		const refreshNeedsNow = () => {
+			if (typeof context.refreshMasterNeeds === 'function') context.refreshMasterNeeds()
+			else context.refreshNeededMarks?.()
+		}
 		form.querySelectorAll('input,select,textarea').forEach((input) =>
 			['input', 'change', 'blur'].forEach((name) =>
 				input.addEventListener(name, () => {
+					refreshNeedsNow() // 0.93.1: unmittelbar, noch vor Autosave und Neuzeichnen
 					clearTimeout(timer)
 					timer = setTimeout(save, name === 'blur' ? 150 : 550)
 					caseGuidance.registerPendingSave('case', () => save(true))
 				}),
 			),
+		)
+		// 0.93.1: Manuelle Fristeintragung nimmt den Automatik-Merker zurück; „automatisch berechnen“ setzt ihn und speichert.
+		if (form.elements.registry_due_date) {
+			;['input', 'change'].forEach((name) =>
+				form.elements.registry_due_date.addEventListener(name, () => {
+					if (form.elements.registry_due_date_auto) form.elements.registry_due_date_auto.value = '0'
+				}),
+			)
+		}
+		form.querySelectorAll('[data-registry-due-auto]').forEach((button) =>
+			button.addEventListener('click', () => {
+				if (form.elements.registry_due_date_auto) form.elements.registry_due_date_auto.value = '1'
+				refreshNeedsNow()
+				clearTimeout(timer)
+				void save()
+			}),
 		)
 		form.addEventListener('focusout', () =>
 			setTimeout(() => {
@@ -124,7 +148,7 @@ export function createCaseForm(context) {
 				render()
 			}),
 		)
-		bindCaseFieldHelpers(form)
+		bindCaseFieldHelpers(form, (message) => context.notifySuccess(message))
 		;['guardianship_status', 'death_time_mode', 'civil_status', 'birth_registration', 'death_reporter_type'].forEach((name) =>
 			form.elements[name]?.addEventListener('change', () => {
 				state.currentCase.masterData = { ...(state.currentCase.masterData || {}), ...Object.fromEntries(new FormData(form)) }

@@ -53,6 +53,7 @@ export function createAdministrationModule(ctx) {
 	const download = (...args) => ctx.download(...args)
 	const promptAction = (...args) => ctx.promptAction(...args)
 	const systemCheckUrl = () => `${ctx.apiBase}/system-check`
+	const templateUpdateApplyUrl = (file) => `${ctx.apiBase}/template-updates/${encodeURIComponent(file)}/apply`
 	const installationSettingsUrl = () => `${ctx.apiBase}/installation-settings`
 	const reportSummaryUrl = () => `${ctx.apiBase}/reports/summary`
 	const retentionUrl = () => `${ctx.apiBase}/operations/retention`
@@ -540,7 +541,9 @@ export function createAdministrationModule(ctx) {
 			// 0.92.2: „Systemprüfung öffnen“ zeigt hier auf die Seite selbst und hätte nichts bewirkt – solche Knöpfe entfallen.
 			const selfLink = check.action?.view === 'administration' && (check.action.tab || 'system') === 'system' && !check.action.anchor
 			const action = check.action?.view && !selfLink ? `<button type="button" class="bp-secondary bp-system-action" data-system-view="${esc(check.action.view)}" data-system-tab="${esc(check.action.tab || '')}" data-system-anchor="${esc(check.action.anchor || '')}" data-system-field="${esc(check.action.field || '')}">${esc(check.action.label || 'Bereich öffnen')}</button>` : ''
-			return `<article class="bp-system-check status-${esc(check.status).toLowerCase()}"><span class="bp-system-check-icon" aria-hidden="true">${check.status === 'OK' ? '✓' : (check.status === 'WARN' ? '!' : '×')}</span><div><h3>${esc(check.label)}</h3><p>${esc(check.message)}</p>${check.hint ? `<p class="bp-system-check-hint"><b>Einordnung:</b> ${esc(check.hint)}</p>` : ''}${details}${action}</div><strong>${esc(statusLabels[check.status] || check.status)}</strong></article>`
+			// 0.93.1: mitgelieferte Vorlagenänderung nur auf ausdrückliche Anforderung übernehmen.
+			const updateActions = (check.actions || []).map((item) => item.type === 'template-update' ? `<button type="button" class="bp-secondary bp-template-update-apply" data-template-update-file="${esc(item.file || '')}" data-template-update-confirm="${esc(item.confirm || '')}">${esc(item.label || 'Änderung übernehmen')}</button>` : '').join('')
+			return `<article class="bp-system-check status-${esc(check.status).toLowerCase()}"><span class="bp-system-check-icon" aria-hidden="true">${check.status === 'OK' ? '✓' : (check.status === 'WARN' ? '!' : '×')}</span><div><h3>${esc(check.label)}</h3><p>${esc(check.message)}</p>${check.hint ? `<p class="bp-system-check-hint"><b>Einordnung:</b> ${esc(check.hint)}</p>` : ''}${details}${action}${updateActions}</div><strong>${esc(statusLabels[check.status] || check.status)}</strong></article>`
 		}).join('')
 		return `<section class="bp-panel bp-system-report"><div class="bp-panel-head"><div><h3>Abnahme- und Systemprüfung</h3><p class="bp-muted">Rein lesende Prüfung für Version ${esc(report.version)} · Stand ${new Date(report.generatedAt).toLocaleString('de-DE')}.</p></div><button class="bp-primary" id="run-system-check">Erneut prüfen</button></div><div class="bp-system-summary status-${esc(report.overall).toLowerCase()}"><b>Gesamtergebnis: ${esc(statusLabels[report.overall] || report.overall)}</b><span>${Number(report.summary?.ok || 0)} in Ordnung · ${Number(report.summary?.warnings || 0)} Hinweise · ${Number(report.summary?.errors || 0)} Fehler</span></div><div class="bp-system-checks">${checks}</div><p class="bp-muted">Die Prüfung versendet keine E-Mails und verändert keine Fall-, Aufgaben- oder Termindaten.</p></section>`
 	}
@@ -584,6 +587,21 @@ export function createAdministrationModule(ctx) {
 			const field = button.dataset.systemField
 			const input = target && field ? target.querySelector(`[name="${field.replace(/[^A-Za-z0-9_-]/g, '')}"]`) : null
 			if (input) requestAnimationFrame(() => { input.scrollIntoView({ block: 'center' }); input.focus({ preventScroll: true }); input.select?.() })
+		}))
+		root.querySelectorAll('.bp-template-update-apply').forEach((button) => button.addEventListener('click', async () => {
+			const file = button.dataset.templateUpdateFile
+			if (!file) return
+			if (!await confirmAction(button.dataset.templateUpdateConfirm || 'Vorlagendefinition auf die mitgelieferte Fassung setzen?', { title: 'Vorlagenänderung übernehmen', confirmLabel: 'Übernehmen' })) return
+			button.disabled = true
+			try {
+				const result = await api(templateUpdateApplyUrl(file), { method: 'POST', feedback: false, loadingLabel: 'Vorlagendefinition wird übernommen …' })
+				notifySuccess(result.message || 'Vorlagendefinition wurde übernommen.')
+				await loadSystemCheck()
+				render()
+			} catch (error) {
+				notifyError(error.message)
+				button.disabled = false
+			}
 		}))
 	}
 

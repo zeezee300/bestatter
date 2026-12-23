@@ -133,7 +133,16 @@ export function createUi(root, esc) {
 			}
 			const onKeyDown = (event) => {
 				if (event.key === 'Escape') { event.preventDefault(); close(input ? null : false); return }
-				if (event.key === 'Enter' && !input?.multiline) { event.preventDefault(); submit(); return }
+				// 0.93.2: Enter löst den fokussierten Knopf aus (z. B. „Weiter bearbeiten“), nie pauschal die Bestätigung.
+				// Ohne Fokus auf einem Knopf bestätigt Enter nur im Eingabefeld oder bei ungefährlichen Rückfragen.
+				if (event.key === 'Enter' && !input?.multiline) {
+					event.preventDefault()
+					const active = document.activeElement
+					if (active instanceof HTMLButtonElement && panel.contains(active)) { active.click(); return }
+					if (field && active === field) { submit(); return }
+					if (!danger) submit()
+					return
+				}
 				if (event.key !== 'Tab') return
 				const focusable = [...panel.querySelectorAll('button,input,textarea')]
 				if (!focusable.length) return
@@ -150,7 +159,7 @@ export function createUi(root, esc) {
 	}
 
 	// 0.80.0: auch als confirmAction({ title, message, confirmLabel, danger }) aufrufbar (bisher erschien in diesem Fall „[object Object]“).
-	const confirmAction = (message, options = {}) => (message && typeof message === 'object' ? confirmAction(String(message.message || ''), message) : dialog({ title: options.title || 'Bitte bestätigen', message, confirmLabel: options.confirmLabel || 'Bestätigen', danger: Boolean(options.danger), details: Array.isArray(options.details) ? options.details : [] }))
+	const confirmAction = (message, options = {}) => (message && typeof message === 'object' ? confirmAction(String(message.message || ''), message) : dialog({ title: options.title || 'Bitte bestätigen', message, confirmLabel: options.confirmLabel || 'Bestätigen', cancelLabel: options.cancelLabel || 'Abbrechen', danger: Boolean(options.danger), details: Array.isArray(options.details) ? options.details : [] }))
 	const promptAction = (message, value = '', options = {}) => dialog({ title: options.title || 'Angabe erforderlich', message, confirmLabel: options.confirmLabel || 'Übernehmen', input: { label: options.label || 'Eingabe', value, required: options.required !== false, multiline: Boolean(options.multiline), help: options.help || '' } })
 
 	function enhanceAccessibility(scope = root) {

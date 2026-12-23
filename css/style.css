@@ -853,6 +853,7 @@
 	line-height: 1.55;
 }
 #bestatter-app .bp-span-2 { grid-column: span 2; }
+#bestatter-app .bp-form-grid > label.bp-field-reporter-type { grid-column: 1 / -1; }
 #bestatter-app .bp-package-components { padding: 14px; border: 1px solid var(--bp-line); border-radius: 11px; background: var(--bp-soft); }
 #bestatter-app .bp-component-row { display: grid; grid-template-columns: minmax(220px,1fr) 120px auto; gap: 8px; margin-top: 8px; }
 #bestatter-app .bp-component-row select,
@@ -2870,3 +2871,41 @@ html.bp-signing #header { visibility: hidden; }
 /* 0.92.21: Meldung mit Aktion („Rückgängig“) */
 .bp-toast:has(.bp-toast-action) { grid-template-columns: minmax(0,1fr) auto auto; align-items: center; }
 .bp-toast button.bp-toast-action { width: auto; height: auto; margin: 0; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; font-weight: 700; }
+/* 0.92.23: Unterlagen der Angehörigen (je Familienstand), Kennzeichnung fehlender Stammdaten, Angaben aus Dokument lesen */
+#bestatter-app .bp-reqdoc { border-bottom: 1px solid var(--color-border, #dbe3e5); padding-bottom: 6px; margin-bottom: 6px; }
+#bestatter-app .bp-reqdoc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; }
+#bestatter-app .bp-reqdoc-head h4 { margin: 0; font-size: 14px; }
+#bestatter-app .bp-reqdoc-complete { margin: 0 14px 6px; padding: 6px 10px; border-radius: 8px; background: var(--color-success-hover, #e6f4ea); font-size: 13px; }
+#bestatter-app .bp-reqdoc-row.is-done { opacity: .72; }
+#bestatter-app .bp-reqdoc-row .bp-doc-row-name small { display: block; }
+#bestatter-app .bp-reqdoc-row .bp-doc-row-actions { flex-wrap: wrap; gap: 6px; }
+#bestatter-app .bp-reqdoc-question { font-size: 12px; color: var(--color-text-maxcontrast, #5b6b70); }
+#bestatter-app label[data-needed] > span:first-child { color: var(--color-warning-text, #8a4b08); }
+#bestatter-app label[data-needed] .bp-field { border-color: #e0a43a; }
+#bestatter-app .bp-needed-mark { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: #fdecc8; color: #7a4a00; font-size: 11px; font-weight: 700; text-decoration: none; cursor: help; }
+#bestatter-app .bp-needed-count { display: inline-flex; min-width: 18px; height: 18px; padding: 0 5px; align-items: center; justify-content: center; border-radius: 9px; background: #fdecc8; color: #7a4a00; font-size: 11px; font-weight: 700; }
+#bestatter-app .bp-registry-urgent { color: #b42318; font-weight: 700; }
+#bestatter-app .bp-glance-urgent { margin-left: auto; font-size: 12px; white-space: nowrap; }
+#bestatter-app .bp-registry-office-suggestion { margin-top: 6px; font-size: 12px; }
+#bestatter-app .bp-docread-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#bestatter-app .bp-docread-table th, #bestatter-app .bp-docread-table td { padding: 6px 8px; border-bottom: 1px solid var(--color-border, #dbe3e5); text-align: left; vertical-align: top; }
+#bestatter-app .bp-docread-table td small { display: block; }
+#bestatter-app .bp-docread-table input[type="text"] { width: 100%; min-width: 140px; }
+#bestatter-app .bp-docread-table tr.is-different td { background: #fff6e5; }
+#bestatter-app .bp-reqdoc-same { color: var(--color-success, #2d7b41); font-weight: 700; }
+#bestatter-app .bp-reqdoc-admin-table select { min-width: 120px; }
+#bestatter-app .bp-reqdoc-admin-table td input { display: block; width: 100%; min-width: 180px; margin-bottom: 4px; }
+#bestatter-app .bp-reqdoc-admin-table tr.is-inactive td { opacity: .6; }
+
+/* 0.92.27: gemeinsamer Dialograhmen – Titelleiste oben fest, verschiebbar nur an der Leiste (ab 900 px). */
+.bp-dialog-titlebar { position: sticky; top: calc(-1 * var(--bp-dialog-pad, 24px)); z-index: 5; display: flex; align-items: center; gap: 12px; margin: calc(-1 * var(--bp-dialog-pad, 24px)) calc(-1 * var(--bp-dialog-pad, 24px)) 4px; padding: 14px var(--bp-dialog-pad, 24px); border-bottom: 1px solid var(--bp-line, #dbe3e5); border-radius: 16px 16px 0 0; background: var(--bp-surface, #fff); cursor: move; user-select: none; touch-action: none; }
+.bp-dialog-titlebar > h2, .bp-dialog-titlebar > h3, .bp-dialog-titlebar > [role="heading"] { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--color-main-text, #1f1f1f); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.bp-dialog-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-left: auto; padding: 0; border: 1px solid var(--bp-line, #dbe3e5); border-radius: 50%; background: var(--bp-soft, #f5faf9); color: var(--color-main-text, #1f1f1f); font: inherit; font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; }
+.bp-dialog-close:hover, .bp-dialog-close:focus-visible { border-color: var(--bp-teal, #0f766e); background: var(--color-primary-light, #e6f4f2); outline: 2px solid var(--color-primary-element, #0f766e); outline-offset: 2px; }
+.bp-dialog-dragging .bp-dialog-titlebar { cursor: grabbing; }
+#bestatter-app .bp-dialog-titlebar { background: #fff; }
+@media (max-width: 899px) { .bp-dialog-titlebar { cursor: default; } .bp-dialog-dragging .bp-dialog-titlebar { cursor: default; } }
+/* 0.92.27: direkte Terminaktion an Aufgabenzeile und Übersichtskachel */
+#bestatter-app .bp-task-schedule-action { flex: 0 0 auto; min-height: 0; padding: 2px 9px; font-size: 12px; line-height: 1.5; white-space: nowrap; }
+#bestatter-app .bp-task-schedule-link { flex: 0 0 auto; font-size: 12px; white-space: nowrap; }
+#bestatter-app .bp-glance-task .bp-task-schedule-action, #bestatter-app .bp-glance-task .bp-task-schedule-link { margin-left: 2px; }

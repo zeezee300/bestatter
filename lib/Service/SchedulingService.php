@@ -18,7 +18,7 @@ class SchedulingService {
 	/** 0.92.0: Format der Terminplanung im Einrichtungspaket (Terminarten mit Pflichtbedarf und Zuordnung, Ressourcen). */
 	public const EXCHANGE_FORMAT = 'bestatter-scheduling';
 	/** Übertragene Felder einer Terminart bzw. Ressource (ohne Datenbank-ID, verknüpfte Person und Änderungsvermerk). */
-	public const EXCHANGE_TYPE_FIELDS = ['key', 'name', 'scheduleKind', 'durationMinutes', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'requiredStaff', 'requiredResources', 'allowedResourceKeys', 'defaultResourceKeys', 'active', 'sortOrder'];
+	public const EXCHANGE_TYPE_FIELDS = ['key', 'name', 'scheduleKind', 'durationMinutes', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'requiredStaff', 'requiredResources', 'allowedResourceKeys', 'defaultResourceKeys', 'active', 'sortOrder', 'transportKind', 'transport', 'transportMailAfterCreate'];
 	public const EXCHANGE_RESOURCE_FIELDS = ['key', 'resourceType', 'name', 'identifier', 'description', 'branchKeys', 'conflictRelevant', 'active', 'sortOrder'];
 
 	public function __construct(
@@ -157,6 +157,7 @@ class SchedulingService {
 	}
 
 	public function saveType(array $input, int $id = 0): array {
+		$existingType = $id > 0 ? $this->type($id) : null;
 		$key = strtoupper(trim((string)($input['key'] ?? '')));
 		$name = trim((string)($input['name'] ?? ''));
 		if ($key === '' && $id === 0 && $name !== '') {
@@ -170,6 +171,23 @@ class SchedulingService {
 			throw new \InvalidArgumentException('Die fachliche Terminart ist ungültig.');
 		}
 		$values = ['type_key' => $key,'name' => $name,'schedule_kind' => $kind,'default_duration' => max(15, (int)($input['durationMinutes'] ?? 60)),'buffer_before' => max(0, (int)($input['bufferBeforeMinutes'] ?? 0)),'buffer_after' => max(0, (int)($input['bufferAfterMinutes'] ?? 0)),'required_staff' => max(0, (int)($input['requiredStaff'] ?? 0)),'active' => filter_var($input['active'] ?? true, FILTER_VALIDATE_BOOLEAN)?1:0,'sort_order' => max(0, (int)($input['sortOrder'] ?? 0))];
+		// 0.93.0: Transportart (Verstorbene, Urne, Waren und Ausstattung). Das bisherige Kennzeichen transport bleibt
+		// als abgeleitete Spalte erhalten; ohne Angabe bleiben beide gespeicherten Werte stehen.
+		if (array_key_exists('transportKind', $input)) {
+			$kind = TransportOrderRules::normalizeTransportKind($input['transportKind']);
+			$values['transport_kind'] = $kind;
+			$values['transport'] = $kind === '' ? 0 : 1;
+		} elseif ($id === 0 || array_key_exists('transport', $input)) {
+			$legacy = filter_var($input['transport'] ?? false, FILTER_VALIDATE_BOOLEAN);
+			$legacyKey = strtoupper((string)($existingType['key'] ?? ($input['key'] ?? $key)));
+			$kind = $legacy ? ($legacyKey === TransportOrderRules::TRANSFER_TYPE_KEY ? TransportOrderRules::KIND_DECEASED : TransportOrderRules::KIND_GOODS) : '';
+			$values['transport_kind'] = $kind;
+			$values['transport'] = $legacy ? 1 : 0;
+		}
+		// 0.92.29: Voreinstellung für den zusätzlichen Transportauftrag-Mailversand (Standard aus).
+		if ($id === 0 || array_key_exists('transportMailAfterCreate', $input)) {
+			$values['transport_mail_after_create'] = filter_var($input['transportMailAfterCreate'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+		}
 		// 0.92.0: Pflichtbedarf je Ressourcentyp (auch eigene Typen aus der Werteliste); die vier Standardspalten bleiben gefüllt.
 		$required = SchedulingRules::normalizeRequirements(SchedulingRules::requiredResources($input), $this->resourceTypes());
 		$values['required_resources'] = json_encode((object)$required, JSON_THROW_ON_ERROR);
@@ -269,6 +287,17 @@ class SchedulingService {
 				$data['resourceKeys'] = $type['defaultResourceKeys'];
 			}$data['resourceRequirements'] = $this->requirements($type);
 		}
+		// 0.93.0: Transportauftrag nur bei Terminarten mit Transportart; Art am Termin festhalten, Angaben bereinigen.
+		$transportType = $type ?? ($typeKey !== '' ? $this->typeByKeyAnyState($typeKey) : null);
+		if ($transportType !== null && !empty($transportType['transportKind'])) {
+			$data['transportKind'] = (string)$transportType['transportKind'];
+			$data['transport'] = TransportOrderRules::normalize(is_array($data['transport'] ?? null) ? $data['transport'] : [], $excludeRecordId > 0 ? $this->previousTransport($excludeRecordId) : []);
+			$data['transportMailAfterCreate'] = filter_var($data['transportMailAfterCreate'] ?? false, FILTER_VALIDATE_BOOLEAN);
+		} else {
+			unset($data['transportKind']);
+			unset($data['transport']);
+			unset($data['transportMailAfterCreate']);
+		}
 		$data['durationMinutes'] = max(15, (int)($data['durationMinutes'] ?? 60));
 		$data['bufferBeforeMinutes'] = max(0, (int)($data['bufferBeforeMinutes'] ?? 0));
 		$data['bufferAfterMinutes'] = max(0, (int)($data['bufferAfterMinutes'] ?? 0));
@@ -291,8 +320,7 @@ class SchedulingService {
 		$reason = trim((string)($data['changeReason'] ?? $data['conflictReason'] ?? ''));
 		if ($conflicts !== [] && !$override) {
 			$alternatives = $this->alternatives($date, $data, $excludeRecordId);
-			$hint = $alternatives !== []?' Mögliche Alternativen: ' . implode(', ', array_column($alternatives, 'label')) . '.':'';
-			throw new \InvalidArgumentException('Terminkonflikt: ' . implode(' · ', array_column($conflicts, 'message')) . '.' . $hint . ' Bitte einen Vorschlag übernehmen, den Termin ändern oder begründet übersteuern.');
+			throw new \InvalidArgumentException(SchedulingRules::conflictMessage(array_column($conflicts, 'message'), array_column($alternatives, 'label')));
 		}
 		if ($conflicts !== [] && $override && $reason === '') {
 			throw new \InvalidArgumentException('Für die Übersteuerung eines Terminkonflikts ist eine Begründung erforderlich.');
@@ -326,11 +354,23 @@ class SchedulingService {
 		}
 		$from = $start->modify('-' . max(0, (int)($data['bufferBeforeMinutes'] ?? 0)) . ' minutes');
 		$to = $start->modify('+' . (max(15, (int)($data['durationMinutes'] ?? 60)) + max(0, (int)($data['bufferAfterMinutes'] ?? 0))) . ' minutes');
-		$relevantKeys = array_map(static fn (array $resource):string => $resource['key'], array_filter($this->resources(false), static fn (array $resource):bool => $resource['conflictRelevant']));
+		$allResources = $this->resources(false);
+		$relevantKeys = array_map(static fn (array $resource):string => $resource['key'], array_filter($allResources, static fn (array $resource):bool => $resource['conflictRelevant']));
 		$keys = array_values(array_intersect((array)($data['resourceKeys'] ?? []), $relevantKeys));
 		$uids = (array)($data['assigneeUids'] ?? []);
 		if ($keys === [] && $uids === []) {
 			return[];
+		}
+		// 0.93.1: Konfliktmeldungen nennen Bezeichnungen statt technischer Schlüssel bzw. Benutzerkennungen.
+		$resourceLabels = [];
+		foreach ($allResources as $resource) {
+			$resourceLabels[(string)$resource['key']] = SchedulingRules::resourceLabel($resource);
+		}
+		$staffLabels = [];
+		foreach ((array)($data['assignees'] ?? []) as $assignee) {
+			if (is_array($assignee) && isset($assignee['uid'])) {
+				$staffLabels[(string)$assignee['uid']] = (string)($assignee['displayName'] ?? $assignee['name'] ?? $assignee['uid']);
+			}
 		}
 		$q = $this->db->getQueryBuilder();
 		$rows = $q->select('id', 'title', 'record_date', 'payload')->from('bestatter_records')->where($q->expr()->eq('record_type', $q->createNamedParameter('schedule')))->andWhere($q->expr()->neq('status', $q->createNamedParameter('ABGESAGT')))->executeQuery()->fetchAllAssociative();
@@ -339,6 +379,11 @@ class SchedulingService {
 			if ((int)$row['id'] === $excludeRecordId || trim((string)$row['record_date']) === '') {
 				continue;
 			}$other = json_decode((string)$row['payload'], true)?:[];
+			foreach ((array)($other['assignees'] ?? []) as $assignee) {
+				if (is_array($assignee) && isset($assignee['uid'])) {
+					$staffLabels[(string)$assignee['uid']] = (string)($assignee['displayName'] ?? $assignee['name'] ?? $assignee['uid']);
+				}
+			}
 			$shared = array_values(array_unique(array_merge(array_intersect($keys, (array)($other['resourceKeys'] ?? [])), array_intersect($uids, (array)($other['assigneeUids'] ?? [])))));
 			if ($shared === []) {
 				continue;
@@ -349,7 +394,8 @@ class SchedulingService {
 			}$otherFrom = $otherStart->modify('-' . max(0, (int)($other['bufferBeforeMinutes'] ?? 0)) . ' minutes');
 			$otherTo = $otherStart->modify('+' . (max(15, (int)($other['durationMinutes'] ?? 60)) + max(0, (int)($other['bufferAfterMinutes'] ?? 0))) . ' minutes');
 			if ($from < $otherTo && $to > $otherFrom) {
-				$result[] = ['recordId' => (int)$row['id'],'title' => (string)$row['title'],'resources' => $shared,'message' => '„' . $row['title'] . '“ überschneidet sich bei ' . implode(', ', $shared) . '.'];
+				$sharedNames = array_map(static fn (string $key): string => $resourceLabels[$key] ?? $staffLabels[$key] ?? $key, $shared);
+				$result[] = ['recordId' => (int)$row['id'],'title' => (string)$row['title'],'resources' => $shared,'message' => '„' . $row['title'] . '“ überschneidet sich bei ' . implode(', ', $sharedNames) . '.'];
 			}
 		}
 		return$result;
@@ -495,7 +541,10 @@ class SchedulingService {
 			['TRAUERFEIER_2', '2. Trauerfeier', 90, 30, 30, 'EXTERNAL_APPOINTMENT'],
 			['BEISETZUNG', 'Beisetzung', 60, 30, 30, 'EXTERNAL_APPOINTMENT'],
 			['AUFBAHRUNG', 'Aufbahrung', 60, 15, 15, 'EXTERNAL_APPOINTMENT'],
-			['UEBERFUEHRUNG', 'Überführung', 60, 15, 15, 'EXTERNAL_APPOINTMENT'],
+			['UEBERFUEHRUNG', 'Überführung', 60, 15, 15, 'EXTERNAL_APPOINTMENT', TransportOrderRules::KIND_DECEASED],
+			['URNENTRANSPORT', 'Urnentransport', 60, 15, 15, 'EXTERNAL_APPOINTMENT', TransportOrderRules::KIND_URN],
+			['TRANSPORT_BLUMENSCHMUCK', 'Transport Blumenschmuck', 60, 15, 15, 'EXTERNAL_APPOINTMENT', TransportOrderRules::KIND_GOODS],
+			['TRANSPORT_AUSSTATTUNG', 'Transport Ausstattung', 60, 15, 15, 'EXTERNAL_APPOINTMENT', TransportOrderRules::KIND_GOODS],
 			['BERATUNG', 'Beratungsgespräch', 90, 15, 15, 'EXTERNAL_APPOINTMENT'],
 			// Ergänzt, damit dieselben Schlüssel wie im Terminvorlagenkatalog verwendet werden (Befund #19) —
 			// vorher gab es für diese drei nur einen Eintrag im Terminvorlagenkatalog, keinen in der Terminplanung.
@@ -506,8 +555,45 @@ class SchedulingService {
 			if ($this->typeKeyExistsAnyState($i[0])) {
 				continue;
 			}
-			$this->saveType(['key' => $i[0], 'name' => $i[1], 'durationMinutes' => $i[2], 'bufferBeforeMinutes' => $i[3], 'bufferAfterMinutes' => $i[4], 'scheduleKind' => $i[5], 'active' => true, 'sortOrder' => 10]);
+			$this->saveType(['key' => $i[0], 'name' => $i[1], 'durationMinutes' => $i[2], 'bufferBeforeMinutes' => $i[3], 'bufferAfterMinutes' => $i[4], 'scheduleKind' => $i[5], 'active' => true, 'sortOrder' => 10, 'transportKind' => $i[6] ?? '']);
 		}
+		$this->repairTransportVehicleAssignments();
+	}
+
+	/**
+	 * 0.93.1: Fahrzeugzuordnung der mitgelieferten Transport-Terminarten (Überführung, Urnentransport, Blumenschmuck,
+	 * Ausstattung) auf die vorhandenen aktiven Fahrzeuge umstellen, wenn dort keine nutzbare aktive Fahrzeugressource
+	 * zugeordnet ist und nur die Beispielschlüssel des Standardpakets oder nichts eingetragen ist. Idempotent; eigene
+	 * Zuordnungen und später ergänzte Fahrzeuge bleiben unberührt (Regeln in SchedulingRules).
+	 *
+	 * @return int Anzahl umgestellter Terminarten
+	 */
+	public function repairTransportVehicleAssignments(): int {
+		$types = $this->types(false);
+		$repairs = SchedulingRules::repairTransportVehicleAssignments($types, $this->resources(false));
+		if ($repairs === []) {
+			return 0;
+		}
+		$ids = [];
+		foreach ($types as $type) {
+			$ids[$type['key']] = (int)$type['id'];
+		}
+		$this->db->beginTransaction();
+		try {
+			foreach ($repairs as $key => $assignment) {
+				$update = $this->db->getQueryBuilder();
+				$update->update('bestatter_schedule_types')
+					->set('allowed_resource_keys', $update->createNamedParameter(json_encode($assignment['allowed'], JSON_THROW_ON_ERROR)))
+					->set('default_resource_keys', $update->createNamedParameter(json_encode($assignment['defaults'], JSON_THROW_ON_ERROR)))
+					->where($update->expr()->eq('id', $update->createNamedParameter($ids[$key] ?? 0)))
+					->executeStatement();
+			}
+			$this->db->commit();
+		} catch (\Throwable $error) {
+			$this->db->rollBack();
+			throw $error;
+		}
+		return count($repairs);
 	}
 
 	private function typeKeyExistsAnyState(string $key): bool {
@@ -549,6 +635,14 @@ class SchedulingService {
 			}
 		}
 		return null;
+	}
+
+	/** 0.92.24: gespeicherter Transportauftrag (für das erzeugte Dokument, das das Formular nicht mitschickt). */
+	private function previousTransport(int $recordId): array {
+		$q = $this->db->getQueryBuilder();
+		$payload = $q->select('payload')->from('bestatter_records')->where($q->expr()->eq('id', $q->createNamedParameter($recordId)))->executeQuery()->fetchOne();
+		$data = json_decode((string)($payload ?: '{}'), true);
+		return is_array($data) && is_array($data['transport'] ?? null) ? $data['transport'] : [];
 	}
 
 	/** @return list<string> */
@@ -593,7 +687,14 @@ class SchedulingService {
 	}
 
 	private function mapType(array $r):array {
-		return['id' => (int)$r['id'],'key' => $r['type_key'],'name' => $r['name'],'scheduleKind' => $r['schedule_kind'],'durationMinutes' => (int)$r['default_duration'],'bufferBeforeMinutes' => (int)$r['buffer_before'],'bufferAfterMinutes' => (int)$r['buffer_after'],'requiredStaff' => (int)($r['required_staff'] ?? 0),'requiredResources' => $this->storedRequirements($r),'requiredVehicles' => (int)($r['required_vehicles'] ?? 0),'requiredRooms' => (int)($r['required_rooms'] ?? 0),'requiredChapels' => (int)($r['required_chapels'] ?? 0),'requiredEquipment' => (int)($r['required_equipment'] ?? 0),'defaultResourceKeys' => json_decode((string)($r['default_resource_keys'] ?? '[]'), true)?:[],'allowedResourceKeys' => json_decode((string)($r['allowed_resource_keys'] ?? '[]'), true)?:[],'active' => (bool)$r['active'],'sortOrder' => (int)$r['sort_order']];
+		$kind = strtoupper((string)($r['transport_kind'] ?? ''));
+		if (!in_array($kind, TransportOrderRules::KINDS, true)) {
+			$kind = '';
+		}
+		if ($kind === '' && !empty($r['transport'])) {
+			$kind = strtoupper((string)($r['type_key'] ?? '')) === TransportOrderRules::TRANSFER_TYPE_KEY ? TransportOrderRules::KIND_DECEASED : TransportOrderRules::KIND_GOODS;
+		}
+		return['id' => (int)$r['id'],'key' => $r['type_key'],'name' => $r['name'],'scheduleKind' => $r['schedule_kind'],'durationMinutes' => (int)$r['default_duration'],'bufferBeforeMinutes' => (int)$r['buffer_before'],'bufferAfterMinutes' => (int)$r['buffer_after'],'requiredStaff' => (int)($r['required_staff'] ?? 0),'requiredResources' => $this->storedRequirements($r),'requiredVehicles' => (int)($r['required_vehicles'] ?? 0),'requiredRooms' => (int)($r['required_rooms'] ?? 0),'requiredChapels' => (int)($r['required_chapels'] ?? 0),'requiredEquipment' => (int)($r['required_equipment'] ?? 0),'defaultResourceKeys' => json_decode((string)($r['default_resource_keys'] ?? '[]'), true)?:[],'allowedResourceKeys' => json_decode((string)($r['allowed_resource_keys'] ?? '[]'), true)?:[],'active' => (bool)$r['active'],'sortOrder' => (int)$r['sort_order'],'transport' => $kind !== '', 'transportKind' => $kind,'transportMailAfterCreate' => (bool)($r['transport_mail_after_create'] ?? false)];
 	}
 	/**
 	 * 0.92.0: Pflichtbedarf aus required_resources; ältere Zeilen (vor der Migration) aus den Einzelspalten.
@@ -744,6 +845,15 @@ class SchedulingService {
 			$row = is_array($row) ? $row : [];
 			// Nur mitgelieferte Felder zählen; fehlende bleiben beim Einspielen wie in der Installation (z. B. nur die Zuordnung).
 			$fields = array_values(array_diff(array_keys(array_intersect_key($row, array_flip(self::EXCHANGE_TYPE_FIELDS))), ['key']));
+			$kind = TransportOrderRules::normalizeTransportKind($row['transportKind'] ?? '');
+			if (!array_key_exists('transportKind', $row) && array_key_exists('transport', $row)) {
+				// Frühere Pakete kennen nur das Ja/Nein-Kennzeichen. Überführung bleibt Verstorbene, sonst Waren.
+				$legacy = filter_var($row['transport'], FILTER_VALIDATE_BOOLEAN);
+				$kind = $legacy ? (strtoupper((string)($row['key'] ?? '')) === TransportOrderRules::TRANSFER_TYPE_KEY ? TransportOrderRules::KIND_DECEASED : TransportOrderRules::KIND_GOODS) : '';
+				if (!in_array('transportKind', $fields, true)) {
+					$fields[] = 'transportKind';
+				}
+			}
 			if (array_intersect(array_keys($row), ['requiredChapels', 'requiredRooms', 'requiredVehicles', 'requiredEquipment']) !== [] && !in_array('requiredResources', $fields, true)) {
 				$fields[] = 'requiredResources';
 			}
@@ -755,6 +865,9 @@ class SchedulingService {
 				'requiredResources' => SchedulingRules::requiredResources($row),
 				'allowedResourceKeys' => SchedulingRules::normalizeKeys($row['allowedResourceKeys'] ?? []), 'defaultResourceKeys' => SchedulingRules::normalizeKeys($row['defaultResourceKeys'] ?? []),
 				'active' => filter_var($row['active'] ?? true, FILTER_VALIDATE_BOOLEAN), 'sortOrder' => max(0, (int)($row['sortOrder'] ?? 0)),
+				'transportKind' => $kind,
+				'transport' => $kind !== '', // 0.92.24: abgeleitet für ältere Leser
+				'transportMailAfterCreate' => filter_var($row['transportMailAfterCreate'] ?? false, FILTER_VALIDATE_BOOLEAN), // 0.92.29
 			];
 			$type = ['key' => $key($row['key'] ?? '', 'Terminart')] + array_intersect_key($all, array_flip($fields)) + ['fields' => $fields];
 			if ((in_array('name', $fields, true) && $all['name'] === '') || (in_array('scheduleKind', $fields, true) && !in_array($all['scheduleKind'], self::KINDS, true))) {

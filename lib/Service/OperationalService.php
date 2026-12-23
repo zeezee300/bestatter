@@ -19,6 +19,12 @@ class OperationalService {
 			'navigation' => ['caseTab' => 'master', 'label' => 'Stammdaten ergänzen'],
 			'fields' => ['first_name' => 'Vorname', 'last_name' => 'Nachname', 'date_of_death' => 'Sterbedatum', 'place_of_death' => 'Sterbeort', 'responsible_employee' => 'Zuständiger Mitarbeiter', 'branch' => 'Niederlassung'],
 		],
+		// 0.92.23: Unterlagen je Familienstand (Customizing → Erforderliche Unterlagen)
+		'DOCUMENTS' => [
+			'label' => 'Unterlagen',
+			'navigation' => ['caseTab' => 'document', 'label' => 'Unterlagen ergänzen'],
+			'fields' => [],
+		],
 		'ARRANGEMENT' => [
 			'label' => 'Auftrag und Organisation',
 			'navigation' => ['caseTab' => 'order', 'label' => 'Auftrag und Leistungen prüfen'],
@@ -60,6 +66,7 @@ class OperationalService {
 		private IDBConnection $db,
 		private IUserSession $userSession,
 		private CaseService $cases,
+		private ?RequiredDocumentService $requiredDocuments = null,
 	) {
 	}
 
@@ -138,10 +145,26 @@ class OperationalService {
 				'ready' => true, 'phases' => [], 'nextActions' => [],
 			];
 		}
+		$documents = null;
+		if ($this->requiredDocuments !== null && (string)($case['caseKind'] ?? CaseKinds::DEATH) === CaseKinds::DEATH) {
+			try {
+				$documents = $this->requiredDocuments->evaluateCase($case);
+			} catch (\Throwable) {
+				$documents = null;
+			}
+		}
+		if ($documents === null) {
+			unset($definitions['DOCUMENTS']);
+			if ($phase === 'DOCUMENTS') {
+				throw new \InvalidArgumentException('Die gewählte Prozessphase ist ungültig.');
+			}
+		}
 		$phases = $phase === 'ALL' ? array_keys($definitions) : [$phase];
 		$result = [];
 		foreach ($phases as $key) {
-			$result[$key] = $this->phaseResult($caseId, $key, $data, $definitions[$key], (string)($case['caseKind'] ?? CaseKinds::DEATH));
+			$result[$key] = $key === 'DOCUMENTS' && $documents !== null
+				? $this->documentsPhase($documents, $definitions[$key])
+				: $this->phaseResult($caseId, $key, $data, $definitions[$key], (string)($case['caseKind'] ?? CaseKinds::DEATH));
 		}
 		$required = array_sum(array_column($result, 'required'));
 		$complete = array_sum(array_column($result, 'complete'));
@@ -160,6 +183,27 @@ class OperationalService {
 			'cancelled' => false, 'closedWithoutInvoice' => false, 'complete' => $complete, 'required' => $required,
 			'percentage' => $required > 0 ? (int)round(($complete / $required) * 100) : 100,
 			'ready' => $complete === $required, 'phases' => array_values($result), 'nextActions' => $nextActions,
+			'requiredDocuments' => $documents,
+		];
+	}
+
+	/** 0.92.23: Phase „Unterlagen“ – je Unterlage ein Prüfpunkt; mit „Unterlagen vollständig“ ein erledigter Punkt. */
+	private function documentsPhase(array $documents, array $definition): array {
+		$checks = [];
+		if ($documents['complete'] ?? false) {
+			$checks[] = ['key' => 'documents_complete', 'label' => 'Unterlagen als vollständig gekennzeichnet', 'complete' => true, 'kind' => 'DOCUMENTS'];
+		} else {
+			$checks[] = ['key' => 'civil_status', 'label' => 'Familienstand angegeben', 'complete' => (bool)($documents['civilStatusKnown'] ?? false), 'kind' => 'FIELD'];
+			foreach ($documents['items'] ?? [] as $item) {
+				$checks[] = ['key' => 'document:' . $item['key'], 'label' => $item['name'] . ($item['requirement'] === 'OPTIONAL' ? ' (falls vorhanden – geklärt?)' : ''), 'complete' => (bool)$item['done'], 'kind' => 'DOCUMENT'];
+			}
+		}
+		$complete = count(array_filter($checks, static fn (array $check): bool => $check['complete']));
+		return [
+			'key' => 'DOCUMENTS', 'label' => $definition['label'], 'complete' => $complete,
+			'required' => count($checks), 'ready' => $complete === count($checks),
+			'percentage' => (int)round(($complete / max(1, count($checks))) * 100),
+			'checks' => $checks, 'navigation' => $definition['navigation'],
 		];
 	}
 

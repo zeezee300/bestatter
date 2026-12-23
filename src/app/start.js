@@ -27,6 +27,12 @@ export function createStart(context) {
 				state.caseTab = taskId || taskUid ? 'task' : params.get('tab') === 'notes' ? 'notes' : 'overview' // 0.91.0: Erwähnung öffnet „Notizen“
 				await loadProcess(caseId)
 				if (taskId || taskUid) await loadRecordType('task', caseId)
+				else {
+					// 0.93.1: Aufgaben des Falls für die Übersichtskachel laden; währenddessen „wird geladen …“ zeigen.
+					const tasksLoad = loadRecordType('task', caseId).catch(() => null)
+					render()
+					await tasksLoad
+				}
 			} else {
 				state.view = 'task'
 			}
@@ -135,10 +141,12 @@ export function createStart(context) {
 						schedulingUrl,
 						deregistrationUrl,
 						notifyWarning,
+						render,
 					})
 					if (state.view === 'case-detail' && state.currentCase)
 						await Promise.all([loadProcess(state.currentCase.id), context.loadCaseKindData(state.currentCase.id)])
 					if (state.view === 'customizing' && state.customizingTab === 'processes') await loadProcessAdmin().catch(() => {})
+					if (state.view === 'task') await context.loadTaskScheduleActions?.().catch(() => {})
 					render()
 				}
 				refreshGroupwareSilently().catch(() => {})

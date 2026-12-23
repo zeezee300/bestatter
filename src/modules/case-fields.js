@@ -66,11 +66,26 @@ export const REPORTER_OPTIONS = [
 	['EINRICHTUNG', 'Einrichtung (Krankenhaus, Pflegeheim)'],
 	['ANDERE', 'Andere Person / Stelle'],
 ]
+/** 0.92.25: Alle Felder des gemeinsamen Abschnitts „Anzeigender“ – die Auswahl steht in der ersten Zeile. */
+export const REPORTER_FIELDS = [
+	'death_reporter_type', 'death_reporter_undertaker',
+	'police_station', 'police_officer', 'police_badge_number', 'police_phone', 'police_email', 'police_reference', 'police_reported_at', 'prosecutor_reference',
+	'death_reporter_contact', 'death_reporter_name', 'death_reporter_relation', 'death_reporter_street', 'death_reporter_postal_city', 'death_reporter_country', 'death_reporter_phone', 'death_reporter_email',
+]
 /** Gruppen der Sterbedaten, die nur zu einer Wahl „Anzeigender“ gehören. */
 export const REPORTER_GROUPS = {
 	'Anzeigender: Bestattungsunternehmen': ['BESTATTER'],
 	'Anzeigender: Polizei': ['POLIZEI'],
 	'Anzeigender: Kontaktdaten': ['EINRICHTUNG', 'ANDERE'],
+}
+/** 0.92.25: Sichtbarkeit je Feldschlüssel innerhalb des gemeinsamen Abschnitts. */
+const REPORTER_FIELD_GROUPS = {
+	death_reporter_undertaker: ['BESTATTER'],
+	police_station: ['POLIZEI'], police_officer: ['POLIZEI'], police_badge_number: ['POLIZEI'], police_phone: ['POLIZEI'], police_email: ['POLIZEI'],
+	police_reference: ['POLIZEI'], police_reported_at: ['POLIZEI'], prosecutor_reference: ['POLIZEI'],
+	death_reporter_contact: ['EINRICHTUNG', 'ANDERE'], death_reporter_name: ['EINRICHTUNG', 'ANDERE'], death_reporter_relation: ['EINRICHTUNG', 'ANDERE'],
+	death_reporter_street: ['EINRICHTUNG', 'ANDERE'], death_reporter_postal_city: ['EINRICHTUNG', 'ANDERE'], death_reporter_country: ['EINRICHTUNG', 'ANDERE'],
+	death_reporter_phone: ['EINRICHTUNG', 'ANDERE'], death_reporter_email: ['EINRICHTUNG', 'ANDERE'],
 }
 
 /** Wahl „Anzeigender“; ohne Angabe „Bestattungsunternehmen“ (eigener Betrieb). */
@@ -80,7 +95,8 @@ export function reporterType(data = {}) {
 }
 
 export function reporterGroupVisible(title, data = {}) {
-	return !REPORTER_GROUPS[title] || REPORTER_GROUPS[title].includes(reporterType(data))
+	const allowed = REPORTER_GROUPS[title] || REPORTER_FIELD_GROUPS[title]
+	return !allowed || allowed.includes(reporterType(data))
 }
 
 /** Kontaktkategorie der Kontaktfelder für den Anzeigenden. */
@@ -123,8 +139,48 @@ export function familyPresentation(data = {}) {
 	return { spouseTitle: entry.spouse, unionTitle: entry.union, labels, visible }
 }
 
-/** Maske: eingefügtes „G 1234/1958“ beim Verlassen des Felds in Registernummer und Jahr zerlegen. */
-export function bindCaseFieldHelpers(form) {
+const normalizedChoice = (value) => String(value ?? '').trim().toLocaleLowerCase('de-DE')
+
+/**
+ * 0.92.25: Anrede und Geschlecht wechselseitig ergänzen. Nur die eindeutigen Werte der Wertelisten lösen etwas aus;
+ * „divers“, „ohne Angabe“ und leere Angaben bleiben unverändert.
+ */
+export function salutationGenderCounterpart(field, value) {
+	const choice = normalizedChoice(value)
+	if (field === 'salutation') {
+		if (choice === 'frau') return { field: 'gender', value: 'weiblich', message: 'Geschlecht aus der Anrede übernommen.' }
+		if (choice === 'herr') return { field: 'gender', value: 'männlich', message: 'Geschlecht aus der Anrede übernommen.' }
+	} else if (field === 'gender') {
+		if (choice === 'weiblich') return { field: 'salutation', value: 'Frau', message: 'Anrede aus dem Geschlecht übernommen.' }
+		if (choice === 'männlich') return { field: 'salutation', value: 'Herr', message: 'Anrede aus dem Geschlecht übernommen.' }
+	}
+	return null
+}
+
+function selectChoice(select, wanted) {
+	const choice = normalizedChoice(wanted)
+	const option = [...(select?.options || [])].find((item) => normalizedChoice(item.value) === choice || normalizedChoice(item.textContent) === choice)
+	if (!option) return false
+	select.value = option.value
+	return true
+}
+
+/** Maske: eingefügtes „G 1234/1958“ beim Verlassen des Felds zerlegen; Anrede und Geschlecht nur in leere Gegenfelder nachtragen. */
+export function bindCaseFieldHelpers(form, notify = null) {
+	const salutation = form?.elements?.salutation
+	const gender = form?.elements?.gender
+	if (salutation && gender) {
+		const mirror = (changed, target) => {
+			if (String(target.value ?? '').trim() !== '') return
+			const result = salutationGenderCounterpart(changed.name, changed.value)
+			if (!result || result.field !== target.name || !selectChoice(target, result.value)) return
+			const EventType = target.ownerDocument?.defaultView?.Event || globalThis.Event
+			target.dispatchEvent(new EventType('change', { bubbles: true }))
+			if (typeof notify === 'function') notify(result.message)
+		}
+		salutation.addEventListener('change', () => mirror(salutation, gender))
+		gender.addEventListener('change', () => mirror(gender, salutation))
+	}
 	const number = form?.elements?.birth_register_number
 	if (!number) return
 	number.addEventListener('change', () => {

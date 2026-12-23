@@ -8,6 +8,7 @@ import { suggestServicePeriod } from './service-period.js'
 import { PRICE_INPUT_ATTRS, formatPriceInput, priceCents } from './number-format.js'
 import { createInvoicePreview, previewMarkup, previewEnabled, rememberPreviewEnabled } from './invoice-live-preview.js'
 import { localDay } from './local-date.js'
+import { matchListValue } from './value-match.js' // 0.92.24
 
 export function createCommercialModule(ctx) {
 	const { root, state } = ctx
@@ -32,7 +33,7 @@ export function createCommercialModule(ctx) {
 	/** 0.92.21: Keine stille Vorbelegung („Ehepartner“) – leer mit „Bitte wählen“, ein gespeicherter Wert bleibt auch außerhalb der Liste sichtbar. */
 	const relationChoices = (options, value) => {
 		const pairs = options.map((option) => (Array.isArray(option) ? option : [option, option]))
-		const known = !value || pairs.some(([key]) => String(key) === String(value))
+		const known = !value || Boolean(matchListValue(pairs, value)) // 0.92.24: „tochter“ trifft „Tochter“
 		return [['', 'Bitte wählen'], ...(known ? [] : [[value, value]]), ...pairs]
 	}
 	// 0.89.7: Aufträge ohne Sterbefall (Kunde, Firma, anderer Bestatter) und Vorsorgen (in der Regel die vorsorgende Person selbst)
@@ -137,8 +138,10 @@ export function createCommercialModule(ctx) {
 	}
 	function orderField(name, label, value = '', type = 'text', options = [], attributes = '') {
 		// Optionen als Wert oder als [Wert, Bezeichnung] (0.88.0: Vertragsschluss).
+		// 0.92.24: andere Schreibweise („tochter“, „frau“) wählt den passenden Eintrag
+		const selected = options.length ? (matchListValue(options.map((option) => (Array.isArray(option) ? option : [option, option])).filter(([key]) => String(key) !== ''), value) || String(value)) : ''
 		const control = options.length
-			? `<select class="bp-field" name="${name}" ${attributes}>${options.map((option) => { const [key, text] = Array.isArray(option) ? option : [option, option]; return `<option value="${esc(key)}" ${String(key) === String(value) ? 'selected' : ''}>${esc(text)}</option>` }).join('')}</select>`
+			? `<select class="bp-field" name="${name}" ${attributes}>${options.map((option) => { const [key, text] = Array.isArray(option) ? option : [option, option]; return `<option value="${esc(key)}" ${String(key) === selected ? 'selected' : ''}>${esc(text)}</option>` }).join('')}</select>`
 			: type === 'textarea' ? `<textarea class="bp-field" name="${name}" rows="3" ${attributes}>${esc(value)}</textarea>`
 				: `<input class="bp-field" name="${name}" type="${type}" value="${esc(value)}" ${type === 'number' ? 'min="0" step="1"' : ''} ${attributes}>`
 		return `<label><span>${esc(label)}</span>${control}</label>`

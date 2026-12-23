@@ -100,7 +100,7 @@ class CaseHistoryFormatter {
 		'anonymizedAt' => 'Anonymisiert am',
 		'title' => 'Titel', 'date' => 'Termin/Datum', 'assigneeUid' => 'Zuständig', 'assigneeName' => 'Zuständig (Name)',
 		'priority' => 'Priorität', 'description' => 'Beschreibung', 'dueOffsetDays' => 'Frist (Tage)',
-		'channel' => 'Kontaktweg', 'contact' => 'Kontakt', 'recipient' => 'Empfänger', 'recipientCategory' => 'Empfängergruppe',
+		'channel' => 'Kontaktweg', 'contact' => 'Kontakt', 'recipient' => 'Empfänger', 'recipientName' => 'Empfänger (Name)', 'recipientCategory' => 'Empfängergruppe',
 		'location' => 'Ort', 'appointmentCategory' => 'Terminart', 'durationMinutes' => 'Dauer (Minuten)',
 		'scheduleKind' => 'Terminkategorie', 'sourceStatusAfter' => 'Status danach', 'caseStatusAfter' => 'Fallstatus danach',
 		'checklist' => 'Checkliste', 'categories' => 'Kategorien', 'documentType' => 'Dokumentart',
@@ -137,6 +137,10 @@ class CaseHistoryFormatter {
 		'urkunden_gebuehrenpflichtig' => 'Sterbeurkunden gebührenpflichtig (Auftrag)', 'urkunden_international' => 'Sterbeurkunden international (Auftrag)', 'burial_variant_code' => 'Bestattungsvariante',
 		'process_enabled' => 'Ablaufsteuerung', 'side_order_number' => 'Nebenauftragsnummer',
 		'order_poa_other' => 'Vollmacht für weitere Stellen', 'deposit_amount_cents' => 'Vereinbarte Anzahlung', 'deposit_due_date' => 'Anzahlung fällig am',
+		// 0.92.23: Unterlagen je Familienstand
+		'documents_complete' => 'Unterlagen vollständig', 'documents_complete_note' => 'Begründung „Unterlagen vollständig“', 'documents_complete_by' => 'Unterlagen vollständig gesetzt von',
+		'documents_complete_at' => 'Unterlagen vollständig gesetzt am', 'required_documents' => 'Erforderliche Unterlagen', 'social_security_number' => 'Rentenversicherungsnummer',
+		'health_insurance' => 'Krankenkasse', 'health_insurance_number' => 'Versichertennummer (Krankenkasse)',
 		'receives_pension' => 'Bezieht Rente', 'pension_insurance_number' => 'Postrentennummer', 'pension_insurance_number_2' => 'Weitere Postrentennummer',
 		'pension_institution' => 'Rentenversicherungsträger', 'pension_notes' => 'Hinweise zur Rentenabmeldung', 'guardian_contact' => 'Betreuer aus Adressbuch',
 		'with_funeral_ceremony' => 'Trauerfeier', 'pickup_time' => 'Abholzeit', 'body_height_cm' => 'Körpergröße (cm)', 'body_weight_kg' => 'Körpergewicht (kg)',
@@ -161,6 +165,7 @@ class CaseHistoryFormatter {
 		'order_signature_method' => ['TABLET' => 'Am Tablet', 'PAPIER' => 'Auf Papier', 'PAPER' => 'Auf Papier'],
 		'process_enabled' => ['1' => 'Ja', '0' => 'Nein'],
 		'receives_pension' => ['1' => 'Ja', '0' => 'Nein'],
+		'documents_complete' => ['1' => 'Ja', '0' => 'Nein'],
 		'with_funeral_ceremony' => ['1' => 'Ja', '0' => 'Nein'],
 		'death_time_mode' => ['EXAKT' => 'Exakter Zeitpunkt', 'ZEITRAUM' => 'Zeitraum von/bis'],
 		'commissioning_type' => ['SCHRIFTLICH' => 'Schriftlich', 'MUENDLICH' => 'Mündlich', 'TELEFONISCH' => 'Telefonisch'],
@@ -323,6 +328,16 @@ class CaseHistoryFormatter {
 		$object = self::OBJECTS[$type] ?? ucfirst(strtolower(str_replace('_', ' ', $type)));
 		if ($technicalOnly && $action === 'UPDATED') {
 			return $object . ' technisch abgeglichen';
+		}
+		if ($type === 'SCHEDULE' && $action === 'TRANSPORT_ORDER_MAILED') {
+			$recipient = '';
+			foreach ($changes as $change) {
+				if (($change['key'] ?? '') === 'recipientName') {
+					$recipient = trim((string)($change['after'] ?? ''));
+					break;
+				}
+			}
+			return 'Transportauftrag an ' . ($recipient !== '' && $recipient !== '–' ? $recipient : 'Mitarbeitende') . ' gesendet';
 		}
 		if (isset(self::FULL_TITLES[$type . '/' . $action])) {
 			$base = self::FULL_TITLES[$type . '/' . $action];

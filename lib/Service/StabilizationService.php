@@ -40,6 +40,8 @@ class StabilizationService {
 		private ?ContactsManager $contactsManager = null,
 		private ?AppUpdateService $appUpdates = null,
 		private ?OperatingModeService $operatingMode = null,
+		private ?ProcessUpdateService $processUpdates = null,
+		private ?TemplateUpdateService $templateUpdates = null,
 	) {
 	}
 
@@ -106,6 +108,8 @@ class StabilizationService {
 			$this->orphanCheck(),
 			$this->missingActorCheck(),
 			$this->workflowCheck(),
+			$this->processUpdateCheck(),
+			$this->templateUpdateCheck(),
 			$this->assistantCheck(),
 			$this->captureOcrCheck(),
 			$this->assistantPrivacyCheck(),
@@ -696,6 +700,78 @@ class StabilizationService {
 		return $this->check('action_runs', 'Ablaufaktionen', $status, $message, $failed > 0 ? 'Fehlgeschlagene Läufe bleiben als Prüf- und Wiederholungsnachweis erhalten. Erst eine erfolgreiche Wiederholung erledigt den betreffenden Lauf.' : '', array_map(static fn (string $runStatus, int $count): string => $runStatus . ': ' . $count, array_keys($counts), array_values($counts)), ['view' => 'customizing', 'tab' => 'processes', 'label' => 'Abläufe öffnen']);
 	}
 
+	/** 0.92.26: nicht übernommene Änderungen an Standard-Ablaufvorlagen (vom Kunden angepasste Schritte). */
+	private function processUpdateCheck(): array {
+		if ($this->processUpdates === null) {
+			return $this->check('process_updates', 'Standardabläufe', 'OK', 'Nicht geprüft.');
+		}
+		try {
+			$issues = $this->processUpdates->reportedIssues();
+		} catch (\Throwable $error) {
+			return $this->check('process_updates', 'Standardabläufe', 'WARN', 'Standardablauf-Änderungen konnten nicht geprüft werden: ' . $error->getMessage());
+		}
+		if ($issues === []) {
+			return $this->check('process_updates', 'Standardabläufe', 'OK', 'Alle mitgelieferten Standardablauf-Änderungen sind berücksichtigt.', '', [], ['view' => 'customizing', 'tab' => 'processes', 'label' => 'Abläufe öffnen']);
+		}
+		$messages = [];
+		$details = [];
+		foreach ($issues as $issue) {
+			$file = (string)$issue['file'];
+			if (in_array($issue['status'], ['skipped', 'partial'], true)) {
+				$message = 'Standardablauf angepasst – Änderung ' . $file . ' nicht übernommen';
+				$steps = array_values(array_filter((array)($issue['steps'] ?? [])));
+				$details[] = $message . ($steps !== [] ? ' (Schritt ' . implode(', ', $steps) . ')' : '');
+			} else {
+				$message = 'Standardablauf-Änderung ' . $file . ' konnte nicht gelesen werden.';
+				$details[] = $message;
+			}
+			$messages[] = $message;
+		}
+		return $this->check('process_updates', 'Standardabläufe', 'WARN', implode(' · ', $messages), 'Die betroffenen Schritte wurden vom Kunden verändert und bleiben unangetastet. Bei Bedarf unter Customizing → Abläufe vergleichen; die übrigen Änderungen der Datei sind bereits übernommen.', $details, ['view' => 'customizing', 'tab' => 'processes', 'label' => 'Abläufe öffnen']);
+	}
+
+	/** 0.93.1: nicht übernommene Änderungen an Definitionen mitgelieferter Dokumentvorlagen. */
+	private function templateUpdateCheck(): array {
+		if ($this->templateUpdates === null) {
+			return $this->check('template_updates', 'Dokumentvorlagen nachführen', 'OK', 'Nicht geprüft.');
+		}
+		try {
+			$issues = $this->templateUpdates->reportedIssues();
+		} catch (\Throwable $error) {
+			return $this->check('template_updates', 'Dokumentvorlagen nachführen', 'WARN', 'Vorlagenänderungen konnten nicht geprüft werden: ' . $error->getMessage());
+		}
+		if ($issues === []) {
+			return $this->check('template_updates', 'Dokumentvorlagen nachführen', 'OK', 'Alle mitgelieferten Änderungen an Dokumentvorlagen sind berücksichtigt.', '', [], ['view' => 'customizing', 'tab' => 'documents', 'label' => 'Dokumentvorlagen öffnen']);
+		}
+		$messages = [];
+		$details = [];
+		$actions = [];
+		foreach ($issues as $issue) {
+			$file = (string)$issue['file'];
+			$status = (string)$issue['status'];
+			if ($status === 'skipped') {
+				$message = (string)($issue['message'] ?? '');
+				$change = (string)($issue['change'] ?? '');
+				$templateName = (string)($issue['templateName'] ?? $file);
+				if ($message === '') {
+					$message = 'Vorlagendefinition angepasst – ' . $templateName . ': ' . ($change !== '' ? $change : 'Änderung') . ' nicht übernommen';
+				}
+				$details[] = $message . ' (Datei ' . $file . ')';
+				$actions[] = [
+					'type' => 'template-update',
+					'file' => $file,
+					'label' => 'Änderung übernehmen' . ($change !== '' ? ': ' . $change : ''),
+					'confirm' => 'Vorlagendefinition „' . $templateName . '“ auf die mitgelieferte Fassung setzen? ' . ($change !== '' ? 'Dabei wird die ' . $change . ' übernommen. ' : '') . 'Eine abweichende Anpassung der Pflichtfelder wird überschrieben.',
+				];
+			} else {
+				$message = 'Vorlagenänderung ' . $file . ' konnte nicht gelesen oder angewendet werden.';
+				$details[] = $message . ' ' . (string)($issue['message'] ?? '');
+			}
+			$messages[] = $message;
+		}
+		return $this->check('template_updates', 'Dokumentvorlagen nachführen', 'WARN', implode(' · ', $messages), 'Die gespeicherte Definition weicht vom Auslieferungsstand ab und bleibt unangetastet. Mit „Änderung übernehmen“ wird die mitgelieferte Fassung ausdrücklich übernommen, einmal angewendet und protokolliert.', $details, ['view' => 'customizing', 'tab' => 'documents', 'label' => 'Dokumentvorlagen öffnen'], $actions);
+	}
+
 	/**
 	 * 0.75.2: Übertragungsfehler je betroffener Person (Benutzerkennung, Anzahl, häufigste Meldung). Der Hintergrundjob
 	 * wiederholt sie automatisch, sobald Kalender bzw. Aufgabenliste der Person existiert.
@@ -807,8 +883,12 @@ class StabilizationService {
 		return $this->check('storage', 'Fallablage', $members > 1 ? 'WARN' : 'OK', 'Benutzerbezogene Ablage: Jede Person arbeitet in ihrem eigenen Nextcloud-Ordner' . ($members > 1 ? ' – bei ' . $members . ' Mitgliedern sehen andere Personen die Dateien eines Falls nicht.' : '.'), 'Teamordner „' . $this->installationConfig->storageRoot() . '“ für die Gruppe „' . $this->installationConfig->memberGroup() . '“ anlegen (Nextcloud-Einrichtungspaket bzw. App „Team folders“); ein Ablagekonto ist nicht nötig.', [], $link);
 	}
 
-	private function check(string $key, string $label, string $status, string $message, string $hint = '', array $details = [], ?array $action = null): array {
-		return ['key' => $key, 'label' => $label, 'status' => $status, 'message' => $message, 'hint' => $hint, 'details' => $details, 'action' => $action];
+	private function check(string $key, string $label, string $status, string $message, string $hint = '', array $details = [], ?array $action = null, array $actions = []): array {
+		$check = ['key' => $key, 'label' => $label, 'status' => $status, 'message' => $message, 'hint' => $hint, 'details' => $details, 'action' => $action];
+		if ($actions !== []) {
+			$check['actions'] = $actions;
+		}
+		return $check;
 	}
 
 	private static function templateSourceAvailable(string $expectedName, array $availableNames): bool {

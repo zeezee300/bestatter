@@ -70,6 +70,8 @@ class SetupPackageService {
 		private ?CustomizingService $customizing = null,
 		private ?SchedulingService $scheduling = null,
 		private ?CreationTemplateService $creationTemplates = null,
+		private ?ProcessUpdateService $processUpdates = null,
+		private ?TemplateUpdateService $templateUpdates = null,
 	) {
 	}
 
@@ -461,6 +463,10 @@ class SetupPackageService {
 			}
 			$results[] = $result;
 		}
+		// 0.92.26: Ein (ggf. älteres) Standardpaket wird sofort an die mitgelieferten Ablaufänderungen angepasst.
+		$this->processUpdates?->run(true);
+		// 0.93.1: Ebenso werden mitgelieferte Änderungen an Dokumentvorlagendefinitionen nachgeführt.
+		$this->templateUpdates?->run(true);
 		$this->audit->logSystem('SETUP_PACKAGE', 'APPLIED', ['customer' => (string)($manifest['customer'] ?? ''), 'createdAt' => (string)($manifest['createdAt'] ?? ''), 'backup' => $backup['path'] ?? '', 'summary' => $summary,
 			'items' => array_map(static fn (array $r): string => $r['type'] . ':' . $r['key'] . '=' . $r['action'] . ($r['ok'] ? '' : '!'), $results)]);
 		return ['backup' => ['path' => (string)($backup['path'] ?? '')], 'results' => $results, 'summary' => $summary, 'references' => $this->references->check()];

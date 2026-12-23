@@ -6,6 +6,9 @@ import { DEFAULT_TASK_FILTERS, DUE_FILTERS, ORIGIN_FILTERS, activeFilterCount, l
 import { offeredResources, groupByType, droppedKeys, normalizeKeys, requiredResources, resourceChips, resourceDisplayName, resourceTypeIcon, resourceTypeInfo, scheduleResources } from './scheduling-resources.js'
 import { availabilityChip, availabilitySummary, changeReasonRequired, defaultDateTime, defaultScheduleStatus, defaultTime, durationFromEnd, endTime, fromMinutes, scheduleChanges, splitDateTime, startFromTimelineClick, statusHint, timelineHtml, toMinutes, workingHours } from './schedule-form.js'
 import { formatRecordDate as formatLocalRecordDate } from './local-date.js'
+import { isTransportType, readTransport, transportDefaults, transportDocumentLine, transportKindOf, transportSectionHtml } from './transport-order.js' // 0.93.0
+import { taskScheduleControlHtml, taskScheduleInfo } from './task-schedule.js' // 0.92.27
+import { createTransportOrderMail } from './transport-order-mail.js' // 0.92.29
 
 export function createRecordsModule(ctx) {
 	const { root, urls, state, recordLabels, apiBase } = ctx
@@ -23,6 +26,7 @@ export function createRecordsModule(ctx) {
 	const recordCaseNumber = (...args) => ctx.recordCaseNumber(...args)
 	const recordItemUrl = (...args) => ctx.recordItemUrl(...args)
 	const recordUrl = (...args) => ctx.recordUrl(...args)
+	const transportOrderMail = createTransportOrderMail(ctx)
 	const render = (...args) => ctx.render(...args)
 	const title = (...args) => ctx.title(...args)
 	const actionsUrl = (...args) => ctx.actionsUrl(...args)
@@ -290,7 +294,8 @@ export function createRecordsModule(ctx) {
 		if (type === 'activity') return historyRows(visible)
 		return `<div class="bp-record-list">${visible.map((item) => {
 			const caseNumber = recordCaseNumber(item)
-			return `<article class="bp-record-row" data-record-row="${item.id}"><label class="bp-record-check">${type === 'task' ? `<input type="checkbox" data-task-complete="${item.id}" ${item.status === 'ERLEDIGT' ? 'checked' : ''}>` : '<span>◷</span>'}</label><button class="bp-record-content" data-record-id="${item.id}" data-record-type="${type}"><b>${caseNumber ? `<span class="bp-case-number">Fall ${esc(caseNumber)}</span>` : ''}${esc(item.title)}</b><small>${recordMeta(item, type)}</small>${recordResourceChips(item, type)}</button><div class="bp-record-badges">${recordBadges(item, type)}</div><button class="bp-secondary edit-record" data-record-id="${item.id}" data-record-type="${type}">Bearbeiten</button></article>`
+			const scheduleControl = type === 'task' ? taskScheduleControlHtml(item, state, esc) : ''
+			return `<article class="bp-record-row" data-record-row="${item.id}"><label class="bp-record-check">${type === 'task' ? `<input type="checkbox" data-task-complete="${item.id}" ${item.status === 'ERLEDIGT' ? 'checked' : ''}>` : '<span>◷</span>'}</label><button class="bp-record-content" data-record-id="${item.id}" data-record-type="${type}"><b>${caseNumber ? `<span class="bp-case-number">Fall ${esc(caseNumber)}</span>` : ''}${esc(item.title)}</b><small>${recordMeta(item, type)}</small>${recordResourceChips(item, type)}</button>${scheduleControl}<div class="bp-record-badges">${recordBadges(item, type)}</div><button class="bp-secondary edit-record" data-record-id="${item.id}" data-record-type="${type}">Bearbeiten</button></article>`
 		}).join('')}</div>`
 	}
 
@@ -356,6 +361,44 @@ export function createRecordsModule(ctx) {
 		return `<option value="0">Keine Fallzuordnung (${generalLabel})</option>${state.cases.slice().sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })).map((entry) => `<option value="${entry.id}" ${Number(entry.id) === Number(selectedCaseId) ? 'selected' : ''}>${esc(entry.caseNumber)} · ${esc(entry.lastName)}, ${esc(entry.firstName)}</option>`).join('')}`
 	}
 
+	/**
+	 * 0.92.27: Terminaktionen für die Aufgabenliste gebündelt je Fall aus der Ablaufübersicht laden.
+	 * So entsteht höchstens eine Anfrage je Fall, nie eine je Aufgabe oder Zeile.
+	 */
+	async function loadTaskScheduleActions() {
+		const ids = [...new Set((state.records.task || [])
+			.filter((task) => String(task.status || '').toUpperCase() !== 'ERLEDIGT' && Number(task.data?.processRunId || 0) > 0)
+			.map((task) => Number(task.caseId || 0)).filter((id) => id > 0))]
+		const next = {}
+		await Promise.all(ids.map(async (caseId) => {
+			try {
+				if (state.view === 'case-detail' && Number(state.currentCase?.id) === caseId && Number(state.process?.caseId) === caseId) {
+					next[caseId] = state.process
+					return
+				}
+				const overview = await api(`${apiBase}/cases/${caseId}/process`, { feedback: false })
+				if (overview && Number(overview.caseId) === caseId) next[caseId] = overview
+			} catch (_) {
+				const cached = state.taskProcess?.[caseId]
+				if (cached && Number(cached.caseId) === caseId) next[caseId] = cached
+			}
+		}))
+		state.taskProcess = next
+		return next
+	}
+
+	// 0.92.27: Der kleine Knopf öffnet dasselbe Terminformular wie der Knopf am Ablaufschritt.
+	root?.addEventListener?.('click', async (event) => {
+		const button = event.target instanceof Element ? event.target.closest('[data-task-schedule-action]') : null
+		if (!button) return
+		event.preventDefault()
+		event.stopPropagation()
+		const task = (state.records.task || []).find((entry) => Number(entry.id) === Number(button.dataset.taskScheduleAction))
+		const info = task ? taskScheduleInfo(task, state) : null
+		if (!task || !info || typeof ctx.runProcessStepAction !== 'function') return
+		await ctx.runProcessStepAction({ ...info.view, caseId: Number(task.caseId), recordId: Number(task.id) }, info.action, task)
+	})
+
 	function showActionDocumentResult(actionResult) {
 		const documents = actionResult?.result?.documents || (actionResult?.result?.file ? [actionResult.result] : [])
 		if (!documents.length) return
@@ -388,6 +431,16 @@ export function createRecordsModule(ctx) {
 		const selectedCase = state.cases.find((entry) => Number(entry.id) === selectedCaseId)
 		const linkedCase = item?.caseNumber || selectedCase?.caseNumber || (caseId && state.currentCase?.id === caseId ? state.currentCase.caseNumber : '')
 		const baseData = { ...(item?.data || {}), ...(preset.data || {}) }
+		// 0.92.24: Stammdaten und Termine des Falls für die Vorbelegung des Transportauftrags (nur eindeutige Quellen)
+		const transportCaseData = () => { const id = Number(selectedCaseId || 0); return (Number(state.currentCase?.id) === id ? state.currentCase?.masterData : (state.cases.find((entry) => Number(entry.id) === id)?.masterData)) || {} }
+		let transportServiceItems = []
+		let transportServicesLoaded = false
+		const loadTransportServicesFor = async (scheduleType) => {
+			if (transportKindOf(scheduleType) !== 'WAREN' || transportServicesLoaded || selectedCaseId <= 0) return
+			transportServicesLoaded = true
+			try { const result = await api(`${apiBase}/cases/${selectedCaseId}/services`, { feedback: false }); transportServiceItems = Array.isArray(result?.items) ? result.items : [] } catch (_) { transportServiceItems = [] }
+		}
+		const transportDefaultsFor = (scheduleType) => { const id = Number(selectedCaseId || 0); return transportDefaults({ type: scheduleType, caseData: transportCaseData(), schedules: (state.records.schedule || []).filter((entry) => Number(entry.caseId) === id), services: transportServiceItems, recordId: Number(item?.id || 0), resources: state.scheduling?.resources || [], branches: state.scheduling?.branches?.length ? state.scheduling.branches : (state.branches || []), contacts: state.records.contact || [], caseBranch: String(transportCaseData().branch || '') }) }
 		// 0.90.5: Ob die Einordnung vorgegeben war, merken – sonst übernimmt ein neuer Termin sie aus der vorbelegten Terminart (Ablaufknopf „Termin anlegen“).
 		const scheduleKindGiven = Boolean(item?.data?.scheduleKind || preset.data?.scheduleKind)
 		if (type === 'schedule' && !baseData.scheduleKind) baseData.scheduleKind = 'INTERNAL_ACTIVITY'
@@ -405,6 +458,11 @@ export function createRecordsModule(ctx) {
 		].filter(Boolean).join('; ')
 		const scheduleCategories = [...new Set(['Aufbahrung','1. Trauerfeier','2. Trauerfeier','Beisetzung','Überführung','Abschiednahme','Behördentermin','Beratungsgespräch','Sonstiger externer Termin', ...availableScheduleTypes.map((entry) => entry.appointmentCategory || entry.name).filter(Boolean)])]
 		const initialScheduleType=availableScheduleTypes.find((entry)=>entry.key===(baseData.scheduleTypeKey||baseData.schedulePresetKey));// 0.90.3: Nur die Ressourcen anbieten, die der Terminart im Customizing (Matrix „Ressourcen je Terminart“) zugeordnet sind.
+		if (type === 'schedule' && transportKindOf(initialScheduleType) === 'WAREN') await loadTransportServicesFor(initialScheduleType)
+		if (isEvent && editing && Number(selectedCaseId) > 0 && baseData.transport?.document?.fileId) {
+			try { state.businessMailAvailability = await api(`${apiBase}/cases/${Number(selectedCaseId)}/business-mail/availability`, { feedback: false }) } catch (_) { /* Knopf bleibt mit vorhandenem Status gesperrt. */ }
+		}
+		const initialMailAfterCreate = baseData.transportMailAfterCreate !== undefined ? Boolean(baseData.transportMailAfterCreate) : Boolean(initialScheduleType?.transportMailAfterCreate)
 		// 0.92.0: Mit Fallbezug nur Ressourcen der Niederlassung des Falls (oder „Alle Niederlassungen“).
 		const caseBranchKey = (caseIdValue) => { const id = Number(caseIdValue || 0); if (!id) return ''; const found = state.cases.find((entry) => Number(entry.id) === id) || (Number(state.currentCase?.id) === id ? state.currentCase : null); return String(found?.branch || found?.masterData?.branch || '') }
 		const branchLabel = (key) => (state.scheduling?.branches || []).find((branch) => branch.key === key)?.name || (state.branches || []).find((branch) => branch.key === key)?.name || key
@@ -455,13 +513,15 @@ export function createRecordsModule(ctx) {
 			const durationValue = Math.max(15, Number(baseData.durationMinutes || initialScheduleType?.durationMinutes || 60))
 			const whenBlock = `<fieldset class="bp-schedule-when" id="schedule-when"><legend>Wann</legend><input type="hidden" name="date" value="${esc(when.date ? `${when.date}T${startValue}` : '')}"><input type="hidden" name="durationMinutes" value="${durationValue}"><div class="bp-when-row"><label><span>Datum</span><input name="scheduleDate" type="date" value="${esc(when.date || today)}" required></label><label><span>Beginn</span><input name="scheduleStart" type="time" step="300" value="${esc(startValue)}" required></label><span class="bp-when-dash" aria-hidden="true">–</span><label><span>Ende</span><input name="scheduleEnd" type="time" step="300" value="${esc(endTime(startValue, durationValue))}" required></label><span class="bp-when-duration" id="schedule-duration-label" aria-live="polite"></span></div><div class="bp-when-row bp-when-status"><label><span>Status</span>${statusSelect}</label><small class="bp-when-occupancy" id="schedule-occupancy"></small></div><small class="bp-when-hint" id="schedule-status-hint" aria-live="polite"></small></fieldset>`
 			const typeBlock = `<div class="bp-schedule-type"><label><span>Terminart</span><select name="schedulePresetKey" id="schedule-preset"><option value="">Freie Eingabe</option>${schedulePresetOptions}</select><small>Übernimmt Dauer, Vor- und Nachbereitung sowie die vorbelegten Ressourcen.</small></label><p class="bp-record-case-context" id="schedule-requirement-summary"></p></div>`
-			const externalBlock = `<div id="external-appointment-fields" class="bp-schedule-external"><label><span>Ort</span><input name="location" value="${esc(baseData.location || '')}" placeholder="Friedhof, Kapelle oder Anschrift"></label><label><span>Externe Personen / Organisationen</span><input name="externalParticipants" list="external-contact-suggestions" value="${esc(externalParticipantsValue)}" placeholder="Namen oder Organisation eingeben"><datalist id="external-contact-suggestions">${externalContactSuggestions}</datalist><small>Passende Namen aus Nextcloud Kontakte werden vorgeschlagen. Mehrere Beteiligte mit Semikolon trennen.</small></label><label id="schedule-category-field"><span>Externe Terminart</span><select name="appointmentCategory"><option value="">Bitte auswählen</option>${scheduleCategories.map((value)=>`<option ${value === baseData.appointmentCategory ? 'selected' : ''}>${value}</option>`).join('')}</select><small>Nur bei „Freie Eingabe“; sonst gilt die Terminart.</small></label></div>`
+			const externalBlock = `<div id="external-appointment-fields" class="bp-schedule-external"><label id="schedule-location-field"><span data-location-label>Ort</span><input name="location" value="${esc(baseData.location || '')}" placeholder="Friedhof, Kapelle oder Anschrift"><small data-location-source hidden></small></label><label><span>Externe Personen / Organisationen</span><input name="externalParticipants" list="external-contact-suggestions" value="${esc(externalParticipantsValue)}" placeholder="Namen oder Organisation eingeben"><datalist id="external-contact-suggestions">${externalContactSuggestions}</datalist><small>Passende Namen aus Nextcloud Kontakte werden vorgeschlagen. Mehrere Beteiligte mit Semikolon trennen.</small></label><label id="schedule-category-field"><span>Externe Terminart</span><select name="appointmentCategory"><option value="">Bitte auswählen</option>${scheduleCategories.map((value)=>`<option ${value === baseData.appointmentCategory ? 'selected' : ''}>${value}</option>`).join('')}</select><small>Nur bei „Freie Eingabe“; sonst gilt die Terminart.</small></label></div>`
 			const resourceBlock = `<fieldset class="bp-member-picker bp-resource-picker" id="schedule-resource-picker"><legend>Ressourcen</legend><div id="schedule-resource-options">${resourcePickerHtml(initialScheduleType,initialSelectedResources)}</div><p class="bp-record-case-context" id="schedule-resource-hint" aria-live="polite" ${initialResourceHint?'':'hidden'}>${esc(initialResourceHint)}</p></fieldset>`
 			const availabilityBlock = `<section class="bp-schedule-availability" aria-label="Verfügbarkeit am Tag des Termins"><div class="bp-schedule-timeline" id="schedule-timeline"></div><p class="bp-availability-summary" id="schedule-availability-summary" aria-live="polite" hidden></p></section>`
 			const moreBlock = `<details class="bp-schedule-more" id="schedule-more"><summary>Weitere Angaben</summary><div class="bp-schedule-more-body">${descriptionField}${priorityField}<label><span>Fachliche Einordnung</span><select name="scheduleKind" id="schedule-kind"><option value="INTERNAL_ACTIVITY" ${baseData.scheduleKind !== 'EXTERNAL_APPOINTMENT' ? 'selected' : ''}>Interne Tätigkeit / prozessbedingter Termin</option><option value="EXTERNAL_APPOINTMENT" ${baseData.scheduleKind === 'EXTERNAL_APPOINTMENT' ? 'selected' : ''}>Externer Fixtermin</option></select></label><div class="bp-form-grid"><label><span>Vorbereitungszeit (Minuten)</span><input name="bufferBeforeMinutes" type="number" min="0" step="5" value="${esc(baseData.bufferBeforeMinutes || 0)}"></label><label><span>Nachbereitungs-/Fahrzeit (Minuten)</span><input name="bufferAfterMinutes" type="number" min="0" step="5" value="${esc(baseData.bufferAfterMinutes || 0)}"></label></div><p class="bp-record-case-context">Die Konfliktprüfung berücksichtigt Mitarbeitende, Ressourcen, Dauer sowie Vor- und Nachbereitung.</p></div></details>`
 			// 0.90.5: Änderungsgrund und Übersteuerung erscheinen nur, wenn sie gebraucht werden.
 			const reasonBlock = `<label id="schedule-change-reason" hidden><span>${editing ? 'Änderungsgrund' : 'Begründung der Übersteuerung'}</span><textarea name="changeReason" rows="2" placeholder="${editing ? 'Warum wird der bestätigte Termin geändert?' : 'Warum wird der Konflikt übersteuert?'}"></textarea><small>${editing ? 'Änderungen an einem bestätigten Termin werden mit Alt-/Neu-Werten protokolliert.' : 'Die Übersteuerung wird im Terminverlauf protokolliert.'}</small></label><label class="bp-inline-check" id="schedule-conflict-override" hidden><input type="checkbox" name="conflictOverride" value="1"> Erkannten Konflikt ausnahmsweise übersteuern (Begründung erforderlich)</label>`
-			body = `${caseField}<label class="bp-schedule-title-field"><span>Bezeichnung</span><input name="title" class="bp-schedule-title" value="${esc(item?.title || preset.title || '')}" placeholder="Bezeichnung des Termins" required></label>${whenBlock}${typeBlock}${externalBlock}${assigneeField}${resourceBlock}${availabilityBlock}${moreBlock}${reasonBlock}`
+			// 0.92.24: Transportauftrag (Terminarten mit Kennzeichen „Transport“); der Ort heißt dann „Abholort“
+		const transportBlock = transportSectionHtml(baseData.transport || {}, transportDefaultsFor(initialScheduleType), esc, { wish: transportCaseData().transfer_pickup_wish || '', editing, kind: transportKindOf(initialScheduleType), mailAfterCreate: initialMailAfterCreate, businessMail: state.businessMailAvailability || null })
+			body = `${caseField}<label class="bp-schedule-title-field"><span>Bezeichnung</span><input name="title" class="bp-schedule-title" value="${esc(item?.title || preset.title || '')}" placeholder="Bezeichnung des Termins" required></label>${whenBlock}${typeBlock}${externalBlock}${transportBlock}${assigneeField}${resourceBlock}${availabilityBlock}${moreBlock}${reasonBlock}`
 		} else {
 			const dateFields = type === 'task' ? `<div class="bp-form-grid"><label><span>Fälligkeitsdatum</span><input name="taskDate" type="date" value="${esc(dateValue.slice(0,10))}" required></label><label><span>Fälligkeitszeit</span><input name="taskTime" type="time" value="${esc(dateValue.slice(11,16) || defaultTime('task', state.scheduling))}" required></label></div>` : `<label>Datum<input name="date" type="datetime-local" value="${esc(dateValue)}"></label>`
 			body = `${caseField}${detailFields}<label>Bezeichnung<input name="title" ${type==='task'?'list="predefined-task-titles"':''} value="${esc(item?.title || preset.title || '')}" required>${type==='task'?'<small>Vorgegebene Aufgabe auswählen oder eigenen Freitext eingeben.</small>':''}</label>${taskTitleList}${descriptionField}${dateFields}${priorityField}${assigneeField}<label>Status${statusSelect}</label>${configuredWorkflowActions}${workflowActions}`
@@ -469,14 +529,82 @@ export function createRecordsModule(ctx) {
 		root.insertAdjacentHTML('beforeend', `<div class="bp-modal"><form id="record-form" class="bp-record-form bp-record-form-${type}"><h2>${editing ? 'Bearbeiten' : 'Neu anlegen'} · ${recordLabels[type]}</h2>${fixedCase && linkedCase ? `<p class="bp-record-case-context">Fall ${esc(linkedCase)} · Die Fallnummer und der Rücksprung-Link werden auch in Nextcloud angezeigt.</p>` : ''}${body}<p class="bp-save-state" id="record-form-state"></p><div class="bp-modal-actions"><button type="button" class="bp-secondary" id="cancel-record">Abbrechen</button><button class="bp-primary" id="save-record">${editing ? 'Änderungen speichern' : 'In Nextcloud speichern'}</button></div></form></div>`)
 		const modals = root.querySelectorAll('.bp-modal'); const modal = modals[modals.length - 1]
 		const form = modal.querySelector('#record-form')
+		if (isEvent && initialScheduleType && form.elements.schedulePresetKey) form.elements.schedulePresetKey.value = initialScheduleType.key
 		if (scheduleHistory.length) {
 			const historyRows = scheduleHistory.map((entry) => `<li><b>${esc(entry.action)}</b> · ${esc(entry.changedBy)} · ${esc(new Date(entry.createdAt).toLocaleString('de-DE'))}${entry.reason ? `<small>Grund: ${esc(entry.reason)}</small>` : ''}${(entry.changes||[]).map((change)=>`<small>${esc(change.label)}: ${esc(String(change.before||'–'))} → ${esc(String(change.after||'–'))}</small>`).join('')}</li>`).join('')
 			form.querySelector('.bp-save-state')?.insertAdjacentHTML('beforebegin', `<details class="bp-schedule-history"><summary>Änderungsverlauf (${scheduleHistory.length})</summary><ol>${historyRows}</ol></details>`)
 		}
 		const selectedType = () => availableScheduleTypes.find((entry) => entry.key === form.elements.schedulePresetKey?.value)
+		// 0.93.1: Die Bezeichnung neuer Termine entsteht automatisch aus Terminart und Nachname. Sie folgt einem Wechsel
+		// der Terminart nur, solange sie leer oder noch die automatische Bezeichnung ist; ein eigener Titel bleibt stehen.
+		let automaticScheduleTitle = ''
+		const scheduleTypeLabel = (scheduleType) => String(scheduleType?.name || scheduleType?.label || scheduleType?.title || '').trim()
+		const caseLastName = () => {
+			const id = Number(form.elements.caseId?.value || selectedCaseId || 0)
+			const candidates = [state.cases.find((entry) => Number(entry.id) === id), Number(state.currentCase?.id) === id ? state.currentCase : null, selectedCase]
+			for (const entry of candidates) {
+				const lastName = String(entry?.lastName || entry?.masterData?.last_name || '').trim()
+				if (lastName) return lastName
+			}
+			return ''
+		}
+		const automaticTitleFor = (scheduleType) => {
+			const label = scheduleTypeLabel(scheduleType)
+			if (!label) return ''
+			const lastName = caseLastName()
+			return lastName ? `${label} – ${lastName}` : label
+		}
+		const applyAutomaticScheduleTitle = (scheduleType, initial = false) => {
+			const titleField = form.elements.title
+			if (!isEvent || !titleField) return
+			const current = String(titleField.value || '').trim()
+			if (!initial && current !== '' && current !== automaticScheduleTitle) return
+			const next = automaticTitleFor(scheduleType)
+			if (initial && current !== '' && current !== next && current !== scheduleTypeLabel(scheduleType)) return
+			if (!next) {
+				if (current === automaticScheduleTitle) titleField.value = ''
+				automaticScheduleTitle = ''
+				return
+			}
+			titleField.value = next
+			automaticScheduleTitle = next
+		}
+		if (isEvent) applyAutomaticScheduleTitle(initialScheduleType, true)
 		const toggleExternalFields = () => { const external = form.elements.scheduleKind?.value === 'EXTERNAL_APPOINTMENT'; const section = modal.querySelector('#external-appointment-fields'); if (section) { section.hidden = !external; const categoryField = modal.querySelector('#schedule-category-field'); const freeEntry = !selectedType(); if (categoryField) categoryField.hidden = !freeEntry; section.querySelectorAll('select,input').forEach((control) => { control.required = external && (control.name === 'location' || (control.name === 'appointmentCategory' && freeEntry)) }) } }
 		form.elements.scheduleKind?.addEventListener('change', toggleExternalFields); toggleExternalFields()
 		const showRequirements = (selected) => { const summary=modal.querySelector('#schedule-requirement-summary');if(!summary)return;const staff=Number(selected?.requiredStaff||0);const requirements=[...(staff>0?[`${staff} × Mitarbeitende`]:[]),...Object.entries(requiredResources(selected)).map(([key,count])=>`${count} × ${resourceTypeInfo(key,resourceTypes).plural}`)];summary.textContent=requirements.length?`Erforderliche Disposition: ${requirements.join(', ')}`:'Für diese Terminart ist kein Mindestbedarf hinterlegt.' }
+		// 0.92.24: Abschnitt „Transportauftrag“ ein-/ausblenden, Abholort/Zielort nur aus eindeutigen Quellen vorbelegen (nie überschreiben)
+		let transportDefaultsNow = {}
+		const transportDocumentNote = (kind) => kind === 'VERSTORBENE' ? 'Nach dem Speichern; enthält das Übernahmeprotokoll zum Unterschreiben auf Papier.' : kind === 'URNE' ? 'Nach dem Speichern; enthält den Urnenbegleitschein mit Übergabe-Unterschrift.' : 'Nach dem Speichern; enthält den Lieferschein mit Positionen und „Empfang bestätigt“.'
+		const toggleTransport = () => {
+			const section = modal.querySelector('#schedule-transport'); if (!section) return
+			const scheduleType = selectedType(); const on = isTransportType(scheduleType); const kind = transportKindOf(scheduleType)
+			section.dataset.transportKind = kind
+			section.hidden = !on
+			section.querySelectorAll('[data-transport-kind-field]').forEach((node) => { node.hidden = !on || node.dataset.transportKindField !== kind })
+			const label = modal.querySelector('[data-location-label]'); if (label) label.textContent = on ? 'Abholort' : 'Ort'
+			const locationSource = modal.querySelector('[data-location-source]')
+			transportDefaultsNow = on ? transportDefaultsFor(scheduleType) : {}
+			if (on && form.elements.location && !String(form.elements.location.value || '').trim() && transportDefaultsNow.pickup) {
+				form.elements.location.value = transportDefaultsNow.pickup
+				if (locationSource) { locationSource.textContent = `Vorbelegt aus: ${transportDefaultsNow.sources.pickup} – bitte prüfen.`; locationSource.hidden = false }
+			} else if (locationSource && !on) locationSource.hidden = true
+			const destination = form.elements.transport_destination
+			const destinationSource = modal.querySelector('[data-transport-source="destination"]')
+			if (on && destination && !String(destination.value || '').trim() && transportDefaultsNow.destination) {
+				destination.value = transportDefaultsNow.destination
+				if (destinationSource) { destinationSource.textContent = `Vorbelegt aus: ${transportDefaultsNow.sources.destination} – bitte prüfen.`; destinationSource.hidden = false }
+			}
+			const goods = form.elements.transport_goods
+			const goodsSource = modal.querySelector('[data-transport-source="goods"]')
+			if (on && goods && !String(goods.value || '').trim() && transportDefaultsNow.goods) {
+				goods.value = transportDefaultsNow.goods
+				if (goodsSource) { goodsSource.textContent = `Vorbelegt aus: ${transportDefaultsNow.sources.goods} – bitte prüfen.`; goodsSource.hidden = false }
+			} else if (!on && goodsSource) goodsSource.hidden = true
+			if (goods) goods.placeholder = kind === 'VERSTORBENE' ? 'leer: die verstorbene Person' : kind === 'URNE' ? 'leer: die Urne' : 'z. B. 2 Kränze, Gesteck, Kondolenzbuch'
+			const documentNote = modal.querySelector('[data-transport-document-note]'); if (documentNote) documentNote.textContent = transportDocumentNote(kind)
+			if (form.elements.location) form.elements.location.placeholder = on ? 'Wo wird abgeholt? (Einrichtung, Anschrift)' : 'Friedhof, Kapelle oder Anschrift'
+		}
 		const refreshResources = (scheduleType) => {
 			const container = modal.querySelector('#schedule-resource-options'); const hint = modal.querySelector('#schedule-resource-hint'); if (!container) return
 			const checked = [...form.querySelectorAll('[name="resourceKeys"]:checked')].map((input) => input.value)
@@ -505,17 +633,18 @@ export function createRecordsModule(ctx) {
 		if (isEvent) {
 			form.elements.scheduleStart.addEventListener('input', () => { const duration = Number(form.elements.durationMinutes.value || 60); if (!Number.isNaN(toMinutes(form.elements.scheduleStart.value))) { form.elements.scheduleEnd.value = endTime(form.elements.scheduleStart.value, duration) } syncWhen() })
 			form.elements.scheduleEnd.addEventListener('input', syncWhen)
-			form.elements.scheduleDate.addEventListener('input', syncWhen)
-			syncWhen()
+		form.elements.scheduleDate.addEventListener('input', syncWhen)
+		syncWhen()
 		}
-		form.elements.schedulePresetKey?.addEventListener('change', () => {
+		form.elements.transportMailAfterCreate?.addEventListener('change', () => { form.elements.transportMailAfterCreate.dataset.userChanged = '1' })
+		form.elements.schedulePresetKey?.addEventListener('change', async () => {
 			const selected = selectedType()
 			showRequirements(selected)
 			refreshResources(selected)
-			if (!selected) { toggleExternalFields(); return }
+			if (!selected) { applyAutomaticScheduleTitle(null); toggleExternalFields(); toggleTransport(); return }
 			form.elements.scheduleKind.value = selected.scheduleKind || 'EXTERNAL_APPOINTMENT'
 			form.elements.appointmentCategory.value = selected.appointmentCategory || ''
-			form.elements.title.value = selected.title || selected.label || ''
+			applyAutomaticScheduleTitle(selected)
 			form.elements.description.value = selected.description || ''
 			form.elements.priority.value = selected.priority || 'NORMAL'
 			form.elements.bufferBeforeMinutes.value = selected.bufferBeforeMinutes || 0
@@ -526,10 +655,14 @@ export function createRecordsModule(ctx) {
 				setStart(defaultTime('schedule', state.scheduling), `${proposed.getFullYear()}-${String(proposed.getMonth()+1).padStart(2,'0')}-${String(proposed.getDate()).padStart(2,'0')}`)
 			}
 			toggleExternalFields()
+			if (form.elements.transportMailAfterCreate && !form.elements.transportMailAfterCreate.dataset.userChanged) form.elements.transportMailAfterCreate.checked = Boolean(selected.transportMailAfterCreate)
+			if (transportKindOf(selected) === 'WAREN' && !transportServicesLoaded && selectedCaseId > 0) await loadTransportServicesFor(selected)
+			toggleTransport()
 		})
 		showRequirements(selectedType())
+		if (isEvent) toggleTransport()
 		// 0.92.0: Wechsel des Falls (Niederlassung) baut die Ressourcenauswahl neu auf.
-		if (isEvent && form.elements.caseId?.tagName === 'SELECT') form.elements.caseId.addEventListener('change', () => { currentBranch = caseBranchKey(form.elements.caseId.value); refreshResources(selectedType()) })
+		if (isEvent && form.elements.caseId?.tagName === 'SELECT') form.elements.caseId.addEventListener('change', () => { currentBranch = caseBranchKey(form.elements.caseId.value); refreshResources(selectedType()); applyAutomaticScheduleTitle(selectedType()) })
 		// 0.89.10: Vorbelegte Terminvorlage (z. B. aus einem Ablaufschritt) setzt Einordnung und Terminart gleich mit.
 		{ const preset = selectedType(); if (preset && !scheduleKindGiven && form.elements.scheduleKind) { form.elements.scheduleKind.value = preset.scheduleKind || 'EXTERNAL_APPOINTMENT'; if (form.elements.appointmentCategory && !form.elements.appointmentCategory.value) form.elements.appointmentCategory.value = preset.appointmentCategory || ''; toggleExternalFields() } }
 		// 0.90.5: Ein neuer Termin mit vorbelegter Terminart übernimmt deren Dauer, Vor- und Nachbereitung.
@@ -592,12 +725,82 @@ export function createRecordsModule(ctx) {
 			const matchedNames = new Set(linkedExternalContacts.map((contact) => String(contact.title).toLocaleLowerCase('de')))
 			const externalParticipantsAdditional = externalParticipantNames.filter((name) => !matchedNames.has(name.toLocaleLowerCase('de'))).join('; ')
 			const externalParticipants = externalParticipantNames.join('; ')
-			const payload = JSON.stringify({ ...baseData, description: data.description || '', priority: data.priority || 'NORMAL', ...(type === 'task' ? { assigneeUid: data.assigneeUid || assigneeUid } : {}), ...(type === 'schedule' ? { assigneeUids: [...form.querySelectorAll('[name="assigneeUids"]:checked')].map((input)=>input.value), resourceKeys:[...form.querySelectorAll('[name="resourceKeys"]:checked')].map((input)=>input.value), schedulePresetKey: data.schedulePresetKey || '', scheduleTypeKey:data.schedulePresetKey||'', durationMinutes: Math.max(15, Number(data.durationMinutes || 60)), bufferBeforeMinutes:Math.max(0,Number(data.bufferBeforeMinutes||0)),bufferAfterMinutes:Math.max(0,Number(data.bufferAfterMinutes||0)),changeReason:data.changeReason||'',conflictOverride:Boolean(data.conflictOverride), scheduleKind: data.scheduleKind || 'INTERNAL_ACTIVITY', appointmentCategory: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.schedulePresetKey ? (selectedType()?.appointmentCategory || data.appointmentCategory || '') : (data.appointmentCategory || '')) : '', location: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.location || '') : '', externalContactIds: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalContactIds : [], externalContacts: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? linkedExternalContacts : [], externalParticipantsAdditional: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipantsAdditional : '', externalParticipants: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipants : '' } : {}), ...(baseData.kind === 'EMAIL_DRAFT' ? { recipient: data.recipient || '', recipientCategory: data.recipientCategory || baseData.recipientCategory || '' } : {}), ...(type === 'activity' || baseData.kind === 'CONTACT_ACTIVITY' ? { kind: 'CONTACT_ACTIVITY', contact: data.contact || '', channel: data.channel || 'Telefon' } : {}) })
+			const payload = JSON.stringify({ ...baseData, description: data.description || '', priority: data.priority || 'NORMAL', ...(type === 'task' ? { assigneeUid: data.assigneeUid || assigneeUid } : {}), ...(type === 'schedule' ? { assigneeUids: [...form.querySelectorAll('[name="assigneeUids"]:checked')].map((input)=>input.value), resourceKeys:[...form.querySelectorAll('[name="resourceKeys"]:checked')].map((input)=>input.value), schedulePresetKey: data.schedulePresetKey || '', scheduleTypeKey:data.schedulePresetKey||'', durationMinutes: Math.max(15, Number(data.durationMinutes || 60)), bufferBeforeMinutes:Math.max(0,Number(data.bufferBeforeMinutes||0)),bufferAfterMinutes:Math.max(0,Number(data.bufferAfterMinutes||0)),changeReason:data.changeReason||'',conflictOverride:Boolean(data.conflictOverride), scheduleKind: data.scheduleKind || 'INTERNAL_ACTIVITY', appointmentCategory: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.schedulePresetKey ? (selectedType()?.appointmentCategory || data.appointmentCategory || '') : (data.appointmentCategory || '')) : '', location: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.location || '') : '', externalContactIds: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalContactIds : [], externalContacts: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? linkedExternalContacts : [], externalParticipantsAdditional: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipantsAdditional : '', externalParticipants: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipants : '', transportKind: transportKindOf(selectedType()), transportMailAfterCreate: isTransportType(selectedType()) ? Boolean(data.transportMailAfterCreate) : false, ...(isTransportType(selectedType()) ? { transport: readTransport(form, transportDefaultsNow) } : {}) } : {}), ...(baseData.kind === 'EMAIL_DRAFT' ? { recipient: data.recipient || '', recipientCategory: data.recipientCategory || baseData.recipientCategory || '' } : {}), ...(type === 'activity' || baseData.kind === 'CONTACT_ACTIVITY' ? { kind: 'CONTACT_ACTIVITY', contact: data.contact || '', channel: data.channel || 'Telefon' } : {}) })
 			const url = editing ? recordItemUrl(item.id) : recordUrl(type)
 			const recordDate = type === 'task' ? `${data.taskDate}T${data.taskTime || defaultTime('task', state.scheduling)}` : (data.date || '')
 			return api(url, { method: editing ? 'PUT' : 'POST', body: new URLSearchParams({ title: data.title, date: recordDate, status: data.status, caseId: Number(data.caseId || 0), data: payload }) })
 		}
 		modal.querySelector('#cancel-record').onclick = () => { clearTimeout(availabilityTimer); modal.remove() }
+		const bindTransportDocumentButtons = (scope) => scope.querySelectorAll('.open-transport-document').forEach((button) => {
+			if (button.dataset.transportBound === '1') return
+			button.dataset.transportBound = '1'
+			button.addEventListener('click', () => window.open(OC.generateUrl(`/f/${Number(button.dataset.fileId)}`), '_blank', 'noopener'))
+		})
+		bindTransportDocumentButtons(modal)
+		// 0.92.24 / 0.93.1: Transportauftrag erzeugen – erst speichern, dann das PDF erzeugen. Der Termindialog bleibt
+		// offen und zeigt „Erzeugt: …“ mit „PDF öffnen“; geöffnet wird das PDF erst auf Klick.
+		modal.querySelector('.generate-transport-order')?.addEventListener('click', async (event) => {
+			const button = event.currentTarget; const status = modal.querySelector('#record-form-state')
+			if (!form.reportValidity()) return
+			const mailAfterGenerate = Boolean(form.elements.transportMailAfterCreate?.checked)
+			button.disabled = true; status.textContent = 'Speichert und erzeugt den Transportauftrag …'; status.dataset.state = 'saving'
+			try {
+				if (isEvent) syncWhen()
+				await persist()
+				const result = await api(`${apiBase}/records/${Number(item.id)}/transport-order`, { method: 'POST', feedback: false, loadingLabel: 'Transportauftrag wird erzeugt …' })
+				const generatedSchedule = result.schedule || null
+				let generatedDocument = generatedSchedule?.data?.transport?.document || null
+				if (!generatedDocument?.fileId) {
+					const file = result.file || {}; const pdf = file.pdf || {}
+					const fileId = Number(pdf.fileId || file.fileId || 0)
+					if (fileId) generatedDocument = { fileId, pdfFileId: Number(pdf.fileId || 0), docxFileId: Number(file.fileId || 0), title: String(file.title || file.fileName || 'Transportauftrag'), createdAt: new Date().toISOString(), path: String(pdf.path || file.path || '') }
+				}
+				const targetCaseId = Number(generatedSchedule?.caseId || item.caseId || selectedCaseId || 0)
+				if (generatedDocument?.fileId) {
+					// 0.93.1: Daten aus der Serverantwort in Formular und Status übernehmen – kein Neuladen des Dialogs.
+					const documentRow = modal.querySelector('[data-transport-document]')
+					if (documentRow) { documentRow.outerHTML = transportDocumentLine(generatedDocument, esc); bindTransportDocumentButtons(modal) }
+					if (generatedSchedule?.data?.transport) generatedSchedule.data.transport.document = generatedDocument
+					if (generatedSchedule) state.records.schedule = (state.records.schedule || []).map((entry) => Number(entry.id) === Number(item.id) ? { ...entry, ...generatedSchedule } : entry)
+					// 0.93.1: Der Mailknopf wird sofort nutzbar. Die Geschäfts-Postfach-Verfügbarkeit wird – wie beim Öffnen – für den Fall abgefragt.
+					let availability = state.businessMailAvailability || null
+					try { availability = state.businessMailAvailability = await api(`${apiBase}/cases/${targetCaseId}/business-mail/availability`, { feedback: false }) } catch (_) { /* bisherigen Status behalten */ }
+					const mailActions = modal.querySelector('[data-transport-mail-actions]')
+					const mailButton = mailActions?.querySelector('.send-transport-mail')
+					const mailHint = mailActions?.querySelector('[data-transport-mail-hint]')
+					const pdfReady = Number(generatedDocument.pdfFileId || 0) > 0 || (Number(generatedDocument.fileId || 0) > 0 && (!generatedDocument.path || /\.pdf$/i.test(String(generatedDocument.path))))
+					const mailUnavailable = availability?.enabled !== true
+					if (mailActions) mailActions.hidden = false
+					if (mailButton) mailButton.disabled = !pdfReady || mailUnavailable
+					if (pdfReady && !mailUnavailable) mailHint?.remove()
+					else if (mailActions) {
+						const reason = !pdfReady ? 'Zuerst den Transportauftrag (PDF) erzeugen.' : (availability?.reason || 'Geschäfts-Postfach ist nicht verfügbar.')
+						if (mailHint) { mailHint.textContent = reason; mailHint.hidden = false }
+						else mailActions.insertAdjacentHTML('beforeend', `<small data-transport-mail-hint>${esc(reason)}</small>`)
+					}
+				}
+				status.textContent = 'Transportauftrag erzeugt.'; status.dataset.state = 'saved'; button.disabled = false
+				// 0.93.1: Terminliste aktualisieren, ohne den offenen Termindialog zu verlieren (render ersetzt die Ansicht).
+				try { await loadRecordType('schedule', state.view === 'case-detail' ? state.currentCase.id : 0) } catch (_) { /* Liste bleibt bis zum nächsten Laden */ }
+				if (type === 'schedule' && state.view !== 'case-detail') {
+					try { await loadTaskScheduleActions() } catch (_) { /* Anzeige bleibt bis zum nächsten Laden */ }
+				}
+				modal.remove()
+				try { render() } finally { if (!modal.isConnected) root.appendChild(modal) }
+				notifySuccess(`Transportauftrag erzeugt und unter „Dokumente“ abgelegt${result.file?.pdfWarning ? ' (nur DOCX – PDF-Ausgabe fehlgeschlagen)' : ''}.`)
+				const transport = generatedSchedule?.data?.transport || {}
+				const generatedPdf = Number(transport.document?.pdfFileId || 0) > 0 || (Number(transport.document?.fileId || 0) > 0 && (!transport.document?.path || /\.pdf$/i.test(String(transport.document.path))))
+				const previousMail = transport.mailed || null
+				const newVersion = Boolean(previousMail && ((previousMail.document?.sha256 && transport.document?.sha256 && previousMail.document.sha256 !== transport.document.sha256) || (previousMail.document?.fileId && transport.document?.fileId && Number(previousMail.document.fileId) !== Number(transport.document.fileId))))
+				if (generatedPdf && newVersion) {
+					const sendNew = await ctx.confirmAction('Neue Fassung ebenfalls senden?', { title: 'Transportauftrag', confirmLabel: 'Neue Fassung senden', cancelLabel: 'Nicht senden' })
+					if (sendNew) await transportOrderMail.open(Number(item.id), targetCaseId)
+				} else if (generatedPdf && mailAfterGenerate) {
+					await transportOrderMail.open(Number(item.id), targetCaseId)
+				}
+			} catch (error) { status.textContent = error.message; status.dataset.state = 'error'; button.disabled = false }
+		})
+		modal.querySelector('.send-transport-mail')?.addEventListener('click', async () => { await transportOrderMail.open(Number(item.id), Number(item.caseId || 0)) })
 		form.onsubmit = async (event) => {
 			event.preventDefault()
 			const status = modal.querySelector('#record-form-state')
@@ -619,8 +822,18 @@ export function createRecordsModule(ctx) {
 					// 0.92.21: Prozessqualität (z. B. „Mindestens ein externer Termin“) sofort aktualisieren, nicht erst nach dem Neuladen
 					try { state.caseCompleteness = await api(`${ctx.apiBase}/cases/${state.currentCase.id}/completeness`, { feedback: false }) } catch (_) { /* Anzeige bleibt bis zum nächsten Laden */ }
 				}
+				if (type === 'schedule' && state.view !== 'case-detail') {
+					try { await loadTaskScheduleActions() } catch (_) { /* Anzeige bleibt bis zum nächsten Laden */ }
+				}
 				render()
 				if (saved.process?.ceremonyAdopted) notifySuccess('Fallmerkmal „Trauerfeier“ auf „ja“ gesetzt – der Fall hat jetzt einen bestätigten Trauerfeier-Termin.')
+				// 0.92.24: Überführung → Stammdaten „Überführung von/nach/Status“ nachgeführt
+				const transferLabels = { transfer_from: 'Überführung von', transfer_to: 'Überführung nach', transfer_status: 'Überführungsstatus', urn_handover_date: 'Urnenübergabedatum' }
+				const transferChanged = Object.keys(saved.transferChanges || {}).map((key) => transferLabels[key] || key)
+				if (transferChanged.length) {
+					notifySuccess(`Stammdaten aus dem Termin übernommen: ${transferChanged.join(', ')}.`)
+					if (state.view === 'case-detail' && Number(saved.caseId) === Number(state.currentCase?.id) && urls?.cases) { try { state.currentCase = await api(`${urls.cases}/${state.currentCase.id}`, { feedback: false }); render() } catch (_) { /* Anzeige bis zum nächsten Laden */ } }
+				}
 				if (saved.process?.created) notifySuccess(`Ablauf: ${saved.process.created} neue Aufgabe(n) angelegt${saved.process.completed ? `, ${saved.process.completed} automatisch erledigt` : ''}.`)
 				// Befund #23 (2026-09-20): reactivatedActions wurde von der Schnittstelle bereits geliefert, aber bisher
 				// nirgends angezeigt — die Reaktivierung geschah bisher unsichtbar für den Anwender im Tagesgeschäft.
@@ -704,5 +917,5 @@ export function createRecordsModule(ctx) {
 	}
 
 
-	return { recordResourceChips, filteredTaskRecords, filterOptions, taskToolbar, selectableRecordValues, recordToolbar, filteredRecordRecords, formatRecordDate, recordBadges, recordMeta, recordRows, recordsView, documentOutputRow, technicalFilesToggle, normalizeDateTime, caseOptions, showActionDocumentResult, showRecordForm, showEditRecord, saveRecord, showContactForm }
+	return { recordResourceChips, filteredTaskRecords, filterOptions, taskToolbar, selectableRecordValues, recordToolbar, filteredRecordRecords, formatRecordDate, recordBadges, recordMeta, recordRows, recordsView, documentOutputRow, technicalFilesToggle, normalizeDateTime, caseOptions, showActionDocumentResult, showRecordForm, showEditRecord, saveRecord, showContactForm, loadTaskScheduleActions }
 }

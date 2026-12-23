@@ -1,6 +1,6 @@
 // 0.92.20: Feste Angaben der Oberfläche (aus main.js): Hauptnavigation, Listenbezeichnungen, Abschnitte und Feldbezeichnungen
 // der Stammdaten, Zuordnung der Felder zu Wertelisten und feste Auswahllisten.
-import { BIRTH_REGISTRATION_OPTIONS, REPORTER_OPTIONS } from '../modules/case-fields.js'
+import { BIRTH_REGISTRATION_OPTIONS, REPORTER_FIELDS, REPORTER_OPTIONS } from '../modules/case-fields.js'
 
 export const mainNavigation = [
 	['dashboard', 'Dashboard'],
@@ -36,48 +36,22 @@ export const sections = {
 				'birth_registration_note',
 			],
 		], // 0.92.18: Nachweis der Geburt
-		['Familie und Zugehörigkeit', ['gender', 'civil_status', 'religion', 'religion_disclosure', 'nationality']],
+		['Familie und Zugehörigkeit', ['gender', 'civil_status', 'religion', 'nationality']],
 		[
 			'Ehepartner/in',
 			['spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'spouse_date_of_death', 'spouse_death_place'],
 		],
 		['Ehe / Lebenspartnerschaft', ['marriage_date', 'marriage_place', 'partnership_date', 'divorce_date']],
 		['Ausweisdaten', ['identity_document_type', 'identity_document_number', 'identity_document_issue_date', 'identity_document_issuer']],
-		['Rentenversicherung', ['pension_insurance_number', 'pension_insurance_number_2', 'pension_institution', 'pension_notes']],
+		['Rentenversicherung', ['social_security_number', 'pension_insurance_number', 'pension_insurance_number_2', 'pension_institution', 'pension_notes']],
+		['Krankenversicherung', ['health_insurance', 'health_insurance_number']], // 0.92.23: für die Abmeldung bei der Krankenkasse
 	],
 	Sterbedaten: [
 		['Todeszeitpunkt', ['death_time_mode', 'date_of_death', 'time_of_death', 'death_time_from', 'death_time_to', 'newborn_lifetime_hours']],
 		['Feststellung und Sterbeort', ['death_determination', 'manner_of_death', 'medical_examiner', 'place_of_death', 'current_body_location']],
-		['Anzeigender', ['death_reporter_type']],
-		['Anzeigender: Bestattungsunternehmen', ['death_reporter_undertaker']],
-		[
-			'Anzeigender: Polizei',
-			[
-				'police_station',
-				'police_officer',
-				'police_badge_number',
-				'police_phone',
-				'police_email',
-				'police_reference',
-				'police_reported_at',
-				'prosecutor_reference',
-			],
-		],
-		[
-			'Anzeigender: Kontaktdaten',
-			[
-				'death_reporter_contact',
-				'death_reporter_name',
-				'death_reporter_relation',
-				'death_reporter_street',
-				'death_reporter_postal_city',
-				'death_reporter_country',
-				'death_reporter_phone',
-				'death_reporter_email',
-			],
-		], // 0.92.18: Anzeigender
+		['Anzeigender', REPORTER_FIELDS], // 0.92.25: Auswahl und passende Felder in einem Abschnitt
 		['Letzter Wohnsitz', ['last_residence', 'last_residence_postal_code', 'last_residence_city', 'last_residence_country']],
-		['Überführung und Freigabe', ['transfer_from', 'transfer_to', 'transfer_status', 'death_certificate_status', 'release_status']],
+		['Überführung und Freigabe', ['transfer_from', 'transfer_to', 'transfer_status', 'transfer_pickup_wish', 'death_certificate_status', 'release_status']], // 0.92.24: Wunsch zur Abholung
 		['Standesamt', ['registry_office', 'registry_status', 'registry_due_date', 'registry_reference']],
 	],
 	Betreuung: [
@@ -160,10 +134,13 @@ export const labels = {
 	identity_document_number: 'Ausweisnummer',
 	identity_document_issue_date: 'Ausstellungsdatum',
 	identity_document_issuer: 'Ausstellende Behörde',
+	social_security_number: 'Rentenversicherungsnummer',
 	pension_insurance_number: 'Postrentennummer',
 	pension_insurance_number_2: 'Weitere Postrentennummer',
 	pension_institution: 'Rentenversicherungsträger',
 	pension_notes: 'Hinweise zur Rentenabmeldung',
+	health_insurance: 'Krankenkasse',
+	health_insurance_number: 'Versichertennummer (Krankenkasse)',
 	death_time_mode: 'Angabe des Todeszeitpunkts',
 	death_determination: 'Feststellung des Todes',
 	date_of_death: 'Sterbedatum (exakt)',
@@ -200,6 +177,7 @@ export const labels = {
 	transfer_from: 'Überführung von',
 	transfer_to: 'Überführung nach',
 	transfer_status: 'Überführungsstatus',
+	transfer_pickup_wish: 'Wunsch zur Abholung (laut Erfassung)',
 	death_certificate_status: 'Todesbescheinigung',
 	release_status: 'Ärztliche / behördliche Freigabe',
 	registry_office: 'Standesamt',

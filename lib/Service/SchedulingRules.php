@@ -51,10 +51,89 @@ final class SchedulingRules {
 		'AUFBAHRUNG' => ['ROOM', 'EQUIPMENT'],
 		'ABSCHIEDNAHME' => ['ROOM', 'EQUIPMENT'],
 		'UEBERFUEHRUNG' => ['VEHICLE', 'EQUIPMENT'],
+		'URNENTRANSPORT' => ['VEHICLE'],
+		'TRANSPORT_BLUMENSCHMUCK' => ['VEHICLE'],
+		'TRANSPORT_AUSSTATTUNG' => ['VEHICLE'],
 		'BERATUNG' => ['ROOM'],
 		'BEHOERDENTERMIN' => ['VEHICLE'],
 		'INTERNE_TAETIGKEIT' => ['CHAPEL', 'ROOM', 'VEHICLE', 'EQUIPMENT'],
 	];
+	/**
+	 * 0.93.1: Mitgelieferte Transport-Terminarten und die Beispielschlüssel ihrer Fahrzeugzuordnung aus dem
+	 * Standard-Einrichtungspaket. In gewachsenen Installationen heißen Fahrzeuge anders; die Zuordnung wird dann auf die
+	 * vorhandenen aktiven Fahrzeuge (Ressourcentyp VEHICLE) umgestellt.
+	 */
+	public const TRANSPORT_VEHICLE_TYPES = ['UEBERFUEHRUNG', 'URNENTRANSPORT', 'TRANSPORT_BLUMENSCHMUCK', 'TRANSPORT_AUSSTATTUNG'];
+	public const SAMPLE_VEHICLE_KEYS = ['UEBERFUEHRUNGSFAHRZEUG', 'BESTATTUNGSWAGEN'];
+
+	/**
+	 * 0.93.2: Meldung „Terminkonflikt: …“ – die einzelnen Überschneidungsmeldungen enden schon mit Punkt; es entsteht kein
+	 * doppelter Punkt („… bei Anna Fahrer.. Mögliche Alternativen …“).
+	 *
+	 * @param list<string> $messages
+	 * @param list<string> $alternatives
+	 */
+	public static function conflictMessage(array $messages, array $alternatives): string {
+		$list = implode(' · ', array_map(static fn (mixed $message): string => rtrim(trim((string)$message), '.'), $messages));
+		$hint = $alternatives !== [] ? ' Mögliche Alternativen: ' . implode(', ', $alternatives) . '.' : '';
+		return 'Terminkonflikt: ' . $list . '.' . $hint . ' Bitte einen Vorschlag übernehmen, den Termin ändern oder begründet übersteuern.';
+	}
+
+	/**
+	 * 0.93.1: Fahrzeugzuordnung der mitgelieferten Transport-Terminarten an die vorhandenen Fahrzeuge anpassen.
+	 *
+	 * Die Zuordnung wird nur umgestellt, wenn ihr derzeit keine nutzbare aktive Fahrzeugressource zugeordnet ist und sie
+	 * leer oder ausschließlich aus den bekannten Beispielschlüsseln zusammengesetzt ist. Eigene Zuordnungen bleiben
+	 * unangetastet; sobald ein aktives Fahrzeug zulässig ist, ändert auch ein später ergänztes Fahrzeug nichts mehr.
+	 *
+	 * @param list<array<string,mixed>> $types alle Terminarten (auch inaktive)
+	 * @param list<array<string,mixed>> $resources alle Ressourcen (auch inaktive)
+	 * @return array<string,array{allowed:list<string>,defaults:list<string>}> Terminart-Schlüssel → neue Zuordnung
+	 */
+	public static function repairTransportVehicleAssignments(array $types, array $resources): array {
+		$byKey = self::resourcesByKey($resources);
+		$vehicles = [];
+		foreach ($resources as $resource) {
+			if (strtoupper(trim((string)($resource['resourceType'] ?? ''))) === 'VEHICLE' && (bool)($resource['active'] ?? false) && self::isAssignable($resource)) {
+				$vehicles[] = (string)($resource['key'] ?? '');
+			}
+		}
+		$vehicles = self::normalizeKeys($vehicles);
+		if ($vehicles === []) {
+			return [];
+		}
+		$repairs = [];
+		foreach ($types as $type) {
+			$key = strtoupper(trim((string)($type['key'] ?? '')));
+			if (!in_array($key, self::TRANSPORT_VEHICLE_TYPES, true)) {
+				continue;
+			}
+			$defaults = self::normalizeKeys($type['defaultResourceKeys'] ?? []);
+			$allowed = self::normalizeKeys([...(array)($type['allowedResourceKeys'] ?? []), ...$defaults]);
+			$hasUsableVehicle = false;
+			foreach ($allowed as $allowedKey) {
+				$resource = $byKey[$allowedKey] ?? null;
+				if ($resource !== null && strtoupper(trim((string)($resource['resourceType'] ?? ''))) === 'VEHICLE' && (bool)($resource['active'] ?? false)) {
+					$hasUsableVehicle = true;
+					break;
+				}
+			}
+			// Eigene Zuordnungen (andere Schlüssel) bleiben unverändert, auch wenn sie gerade kein aktives Fahrzeug treffen.
+			if ($hasUsableVehicle || array_diff($allowed, self::SAMPLE_VEHICLE_KEYS) !== []) {
+				continue;
+			}
+			$newAllowed = $vehicles;
+			$newDefaults = array_values(array_intersect($defaults, $vehicles));
+			if ($newDefaults === [] && $defaults !== []) {
+				$newDefaults = [$vehicles[0]];
+			}
+			if ($newAllowed === $allowed && $newDefaults === $defaults) {
+				continue;
+			}
+			$repairs[$key] = ['allowed' => $newAllowed, 'defaults' => $newDefaults];
+		}
+		return $repairs;
+	}
 
 	/**
 	 * 0.92.0: Ressourcentypen aus den Einträgen der Werteliste „Ressourcentypen“ (Reihenfolge der Liste). Fehlt die Liste

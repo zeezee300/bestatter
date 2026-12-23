@@ -19,14 +19,19 @@ export function rememberWorkspace(state) {
 }
 
 export async function restoreWorkspace(ctx) {
-	const { state, urls, apiBase, api, loadRecordType, loadCaseFiles, loadAllCaseFiles, loadCommercial, loadSystemCheck, loadOperationsCockpit, loadReportingSummary, loadPaperlessInbox, loadPaperlessConfiguration, schedulingUrl, deregistrationUrl, notifyWarning } = ctx
+	const { state, urls, apiBase, api, loadRecordType, loadCaseFiles, loadAllCaseFiles, loadCommercial, loadSystemCheck, loadOperationsCockpit, loadReportingSummary, loadPaperlessInbox, loadPaperlessConfiguration, schedulingUrl, deregistrationUrl, notifyWarning, render } = ctx
 	try {
 		if (state.view === 'case-detail') {
 			if (!state.currentCaseId) { state.view = 'cases'; return }
 			state.currentCase = await api(`${urls.cases}/${state.currentCaseId}`, { feedback: false })
 			state.caseCompleteness = await api(`${apiBase}/cases/${state.currentCaseId}/completeness`, { feedback: false })
 			state.assistantSidebar.caseId = state.currentCaseId
-			if (['task', 'schedule', 'document', 'history'].includes(state.caseTab)) await loadRecordType(state.caseTab === 'history' ? 'activity' : state.caseTab, state.currentCaseId)
+			// 0.93.1: Aufgaben des Falls laden; im Übersicht-Reiter währenddessen mit Ladezustand zeichnen.
+			const tasksLoad = state.caseTab === 'task'
+				? loadRecordType('task', state.currentCaseId)
+				: loadRecordType('task', state.currentCaseId).catch(() => null)
+			if (state.caseTab === 'overview') render?.()
+			if (['schedule', 'document', 'history'].includes(state.caseTab)) await loadRecordType(state.caseTab === 'history' ? 'activity' : state.caseTab, state.currentCaseId)
 			if (state.caseTab === 'document') await Promise.all([
 				loadCaseFiles(state.currentCaseId),
 				api(`${apiBase}/cases/${state.currentCaseId}/business-mail/availability`, { feedback: false }).then((result) => { state.businessMailAvailability = result }),
@@ -35,6 +40,7 @@ export async function restoreWorkspace(ctx) {
 			if (state.caseTab === 'contact') await Promise.all([loadRecordType('contact'), loadRecordType('case_contact', state.currentCaseId)])
 			if (state.caseTab === 'deregistration') await Promise.all([loadRecordType('contact'), loadRecordType('document', state.currentCaseId), loadCaseFiles(state.currentCaseId), api(deregistrationUrl(state.currentCaseId), { feedback: false }).then((items) => { state.records.deregistration = items }), api(`${apiBase}/cases/${state.currentCaseId}/business-mail/availability`, { feedback: false }).then((result) => { state.businessMailAvailability = result }), api(`${apiBase}/cases/${state.currentCaseId}/deregistrations/mail`, { feedback: false }).then((items) => { state.deregistrationMailHistory = items; state.deregistrationMailCaseId = Number(state.currentCaseId) })])
 			if (['order', 'services', 'finances'].includes(state.caseTab)) await loadCommercial()
+			await tasksLoad
 		}
 		if (state.view === 'document') await loadAllCaseFiles()
 		if (state.view === 'inbox') await loadPaperlessInbox()

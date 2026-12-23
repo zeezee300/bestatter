@@ -568,6 +568,9 @@ class ProcessActionService {
 			'dueOffsetDays' => (int)($preset['dueOffsetDays'] ?? 0),
 			'durationMinutes' => max(15, (int)($preset['durationMinutes'] ?? 60)),
 			'priority' => $priority,
+			'transportKind' => TransportOrderRules::normalizeTransportKind($preset['transportKind'] ?? ''),
+			'allowedResourceKeys' => array_values(array_unique(array_filter(array_map(static fn (mixed $key): string => strtoupper(trim((string)$key)), (array)($preset['allowedResourceKeys'] ?? []))))),
+			'defaultResourceKeys' => array_values(array_unique(array_filter(array_map(static fn (mixed $key): string => strtoupper(trim((string)$key)), (array)($preset['defaultResourceKeys'] ?? []))))),
 			'source' => 'CATALOG',
 		];
 	}

@@ -61,6 +61,7 @@ class ProcessService {
 		private DocumentKindService $documentKinds,
 		private GroupLookupService $groupLookup,
 		private ?PrecareService $precare = null,
+		private ?RequiredDocumentService $requiredDocuments = null,
 	) {
 	}
 
@@ -107,10 +108,10 @@ class ProcessService {
 		}
 		$presets = [];
 		foreach ($this->scheduling->catalog(true)['types'] as $type) {
-			$presets[$type['key']] = ['key' => $type['key'], 'label' => $type['name'], 'scheduleKind' => $type['scheduleKind']];
+			$presets[$type['key']] = ['key' => $type['key'], 'label' => $type['name'], 'scheduleKind' => $type['scheduleKind'], 'transportKind' => (string)($type['transportKind'] ?? '')];
 		}
 		foreach ($this->actions->schedulePresets() as $preset) {
-			$presets[$preset['key']] ??= ['key' => $preset['key'], 'label' => $preset['label'], 'scheduleKind' => $preset['scheduleKind']];
+			$presets[$preset['key']] ??= ['key' => $preset['key'], 'label' => $preset['label'], 'scheduleKind' => $preset['scheduleKind'], 'transportKind' => (string)($preset['transportKind'] ?? '')];
 		}
 		return [
 			'phases' => ProcessRules::PHASES,
@@ -142,8 +143,9 @@ class ProcessService {
 			],
 			// Prüfregel „Terminart ohne Folgeablauf“: auf diese Terminarten reagiert kein aktiver Schritt.
 			'unusedPresets' => array_values(array_map(static fn (array $preset): string => $preset['label'], array_filter($presets, function (array $preset): bool {
+				$candidate = ['presetKey' => $preset['key'], 'transportKind' => (string)($preset['transportKind'] ?? '')];
 				foreach ($this->activeSteps() as $step) {
-					if (in_array($preset['key'], $step['trigger']['presetKeys'], true) || $step['complete']['presetKey'] === $preset['key']) {
+					if (self::matchesAnyPreset($candidate, (array)$step['trigger']['presetKeys']) || TransportOrderRules::scheduleMatchesPreset($candidate, (string)$step['complete']['presetKey'])) {
 						return false;
 					}
 					foreach ($step['actions'] as $action) {
@@ -276,12 +278,24 @@ class ProcessService {
 	 * @return array{fileName:string,content:string,data:array}
 	 */
 	public function exportJson(string $key): array {
+		$data = $this->templateExchangeData($key);
+		$steps = $data['steps'];
+		$this->audit->logSystem('PROCESS_TEMPLATE', 'EXPORTED', ['key' => $data['key'], 'steps' => count($steps)]);
+		return ['fileName' => 'Ablauf-' . $data['key'] . '.json', 'content' => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 'data' => $data];
+	}
+
+	/** 0.92.26: Austauschdaten ohne Protokolleintrag – Grundlage für Standardablauf-Nachführungen. */
+	public function templateExchangeData(string $key, bool $withOrigin = false): array {
 		$template = $this->template($key);
 		$steps = array_values(array_map(static fn (array $step): array => self::withoutStepCaseKinds(array_intersect_key($step, array_flip(self::STEP_FIELDS))), array_filter($template['steps'], static fn (array $step): bool => !$step['archived'])));
 		$data = ['format' => self::EXCHANGE_FORMAT, 'formatVersion' => self::EXCHANGE_VERSION, 'appVersion' => \OCA\Bestatter\AppInfo\Application::VERSION, 'exportedAt' => date('c'),
 			'key' => $template['key'], 'name' => $template['name'], 'description' => $template['description'], 'active' => $template['active'], 'sortOrder' => $template['sortOrder'], 'caseKinds' => $template['caseKinds'], 'steps' => $steps];
-		$this->audit->logSystem('PROCESS_TEMPLATE', 'EXPORTED', ['key' => $template['key'], 'steps' => count($steps)]);
-		return ['fileName' => 'Ablauf-' . $template['key'] . '.json', 'content' => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 'data' => $data];
+		return $withOrigin ? $data + ['origin' => (string)$template['origin']] : $data;
+	}
+
+	/** 0.92.26: Nach einer direkten Standardablauf-Nachführung den Schrittspeicher dieser Anfrage leeren. */
+	public function resetStepCache(): void {
+		$this->stepCache = null;
 	}
 
 	/**
@@ -357,7 +371,8 @@ class ProcessService {
 			$key = substr($base, 0, 70) . '_' . (++$suffix);
 		}
 		$active = $fromPackage && $parsed['active'] && $key === $base;
-		$template = $this->insertTemplate(['key' => $key, 'name' => $parsed['name'] . ($key !== $base ? ' (' . $suffix . ')' : ''), 'description' => $parsed['description'], 'active' => $active, 'caseKinds' => $parsed['caseKinds'], 'steps' => $parsed['steps']], 'CUSTOM', $fromPackage && $parsed['sortOrder'] > 0 ? $parsed['sortOrder'] : 900);
+		$origin = $fromPackage ? 'BUNDLED' : 'CUSTOM';
+		$template = $this->insertTemplate(['key' => $key, 'name' => $parsed['name'] . ($key !== $base ? ' (' . $suffix . ')' : ''), 'description' => $parsed['description'], 'active' => $active, 'caseKinds' => $parsed['caseKinds'], 'steps' => $parsed['steps']], $origin, $fromPackage && $parsed['sortOrder'] > 0 ? $parsed['sortOrder'] : 900);
 		$this->audit->logSystem('PROCESS_TEMPLATE', 'IMPORTED', ['key' => $key, 'mode' => 'NEW', 'steps' => count($parsed['steps']), 'warnings' => count($warnings)]);
 		return ['template' => $template, 'warnings' => $warnings, 'mode' => 'NEW'];
 	}
@@ -506,7 +521,7 @@ class ProcessService {
 				if ($step['trigger']['type'] === 'MANUAL') {
 					continue;
 				}
-				$view = $this->stepView($step, null, $applies === 'PENDING' ? 'pending' : 'waiting', $applies === 'PENDING' ? $reason : $this->waitingReason($step, $facts), $uid, $today);
+				$view = $this->stepView($step, null, $applies === 'PENDING' ? 'pending' : 'waiting', $applies === 'PENDING' ? $reason : $this->waitingReason($step, $facts), $uid, $today, $facts['finalDocuments']);
 				// 0.90.4: fehlende Fallangabe direkt am Schritt beantworten (Trauerfeier/Rente) bzw. nachtragen (Bestattungsart)
 				$view['pendingAttribute'] = $applies === 'PENDING' ? ProcessRules::pendingAttribute($step['applies'], $facts) : '';
 				$phases[$step['phase']]['steps'][] = $view;
@@ -515,7 +530,7 @@ class ProcessService {
 			}
 			foreach ($runs as $run) {
 				$state = $this->runState($run, $today);
-				$view = $this->stepView($step, $run, $state, '', $uid, $today);
+				$view = $this->stepView($step, $run, $state, '', $uid, $today, $facts['finalDocuments']);
 				$view['actions'] = array_map(static fn (array $action): array => $action + ['executed' => !$action['repeatable'] && isset($executed[(int)$run['record_id'] . ':' . $action['key']])], $view['actions']);
 				// 0.92.21: Termin dieser Terminart schon angelegt (nicht abgesagt) – der Knopf „Termin … anlegen“ wird zu einem Hinweis, keine Doppelanlage.
 				$view['actions'] = array_map(static fn (array $action): array => $action + ['existingSchedule' => $action['type'] === 'SCHEDULE' ? self::existingSchedule($facts['schedules'], (string)$action['schedulePresetKey']) : null], $view['actions']);
@@ -762,6 +777,9 @@ class ProcessService {
 		// Nicht-manuelle Schritte ohne Termin-/Rechnungsbezug unter ihrem regulären Kontext anlegen, damit
 		// der spätere Auslöser keine Dublette erzeugt.
 		$type = $step['trigger']['type'];
+		if ($type === 'REQUIRED_DOCUMENT') {
+			throw new \InvalidArgumentException('Dieser Schritt wird je erforderlicher Unterlage automatisch angelegt (Reiter „Dokumente“ → Unterlagen der Angehörigen).');
+		}
 		$perObject = ['MANUAL', 'SCHEDULE_CONFIRMED', 'SCHEDULE_DONE', 'SCHEDULE_CHANGED', 'SCHEDULE_CANCELLED', 'INCOMING_INVOICE', 'FINAL_INVOICE_ISSUED', 'PAYMENT_RECEIVED', 'INVOICE_OVERDUE', 'SIDE_ORDER_COMMISSIONED', 'SIDE_ORDER_CLOSED', 'DEREGISTRATION_SENT', 'DEREGISTRATION_CONFIRMED'];
 		$contextKey = in_array($type, ProcessRules::DOCUMENT_TRIGGERS, true) ? 'doc:' . $step['trigger']['templateKey'] : ($type === 'DOCUMENT_RECEIVED' ? 'docin:' . strtoupper((string)$step['trigger']['documentKind']) : (!in_array($type, $perObject, true) ? self::CASE_CONTEXT : 'manual:' . date('YmdHis')));
 		foreach ($facts['runsByStep'][$stepId] ?? [] as $run) {
@@ -995,7 +1013,7 @@ class ProcessService {
 			if (in_array($schedule['presetKey'], self::CEREMONY_PRESETS, true)) {
 				$ceremonyHeld = true;
 			}
-			if ($schedule['presetKey'] === 'UEBERFUEHRUNG') {
+			if (TransportOrderRules::kindOf($schedule) === TransportOrderRules::KIND_DECEASED) {
 				$transferHeld = true;
 			}
 		}
@@ -1068,7 +1086,7 @@ class ProcessService {
 		$now = date('c');
 		$alreadyComplete = !$manual && $this->completionSatisfied($step, $facts, $contextKey);
 		$reference = $this->referenceDate($step, $facts, $anchor);
-		[$due, $shortNotice] = ProcessRules::dueDate($reference, (int)$step['dueOffsetDays'], $facts['today']);
+		[$due, $shortNotice] = ProcessRules::dueDate($reference, (int)$step['dueOffsetDays'], $facts['today'], (string)($facts['branchCountry'] ?? 'DE'), (string)($facts['branchState'] ?? ''));
 		$claim = $this->db->getQueryBuilder();
 		try {
 			$claim->insert('bestatter_process_runs')->values([
@@ -1286,6 +1304,11 @@ class ProcessService {
 					$data = $record['data'];
 					$data['autoCompleted'] = true;
 					$data['autoCompletedReason'] = ProcessRules::COMPLETIONS[$step['complete']['type']] ?? '';
+					// 0.92.23: per „Unterlagen vollständig“ erledigt – Zurücknehmen öffnet genau diese Schritte wieder
+					if ($step['complete']['type'] === 'REQUIRED_DOCUMENT_DONE' && ($facts['requiredDocuments']['complete'] ?? false) && !self::requiredItemDone($facts['requiredDocuments'], (string)$run['context_key'])) {
+						$data['autoCompletedByDocumentsFlag'] = true;
+						$data['autoCompletedReason'] = 'Unterlagen vollständig (Kennzeichen)';
+					}
 					$this->updateTask($record, 'ERLEDIGT', $data);
 					$summary['completed']++;
 					$changes++;
@@ -1320,7 +1343,7 @@ class ProcessService {
 				if (substr((string)$run['record_date'], 0, 10) !== substr((string)$run['due_date'], 0, 10)) {
 					continue;
 				} // von Hand geändert
-				[$due] = ProcessRules::dueDate($reference, (int)$step['dueOffsetDays'], $facts['today']);
+				[$due] = ProcessRules::dueDate($reference, (int)$step['dueOffsetDays'], $facts['today'], (string)($facts['branchCountry'] ?? 'DE'), (string)($facts['branchState'] ?? ''));
 				try {
 					$record = $this->records->get((int)$run['record_id'], (string)$run['record_owner']);
 					$this->groupware->update(array_replace($record, ['date' => $due]), (string)$run['record_owner']);
@@ -1354,7 +1377,7 @@ class ProcessService {
 			case 'SCHEDULE_DONE':
 				$contexts = [];
 				foreach ($facts['schedules'] as $schedule) {
-					if (!in_array($schedule['presetKey'], $trigger['presetKeys'], true)) {
+					if (!self::matchesAnyPreset($schedule, (array)$trigger['presetKeys'])) {
 						continue;
 					}
 					if ($trigger['type'] === 'SCHEDULE_CONFIRMED' ? !$schedule['confirmed'] : !$schedule['done']) {
@@ -1369,7 +1392,7 @@ class ProcessService {
 			case 'SCHEDULE_CHANGED':
 				$contexts = [];
 				foreach ($facts['scheduleChanges'] as $change) {
-					if (!in_array($change['presetKey'], $trigger['presetKeys'], true)) {
+					if (!self::matchesAnyPreset($change, (array)$trigger['presetKeys'])) {
 						continue;
 					}
 					$contexts[] = [$trigger['once'] ? self::CASE_CONTEXT : 'change:' . $change['id'], $change['changedAt'] ?: $today];
@@ -1381,7 +1404,7 @@ class ProcessService {
 			case 'SCHEDULE_CANCELLED':
 				$contexts = [];
 				foreach ($facts['cancelledSchedules'] as $cancelled) {
-					if (!in_array($cancelled['presetKey'], $trigger['presetKeys'], true)) {
+					if (!self::matchesAnyPreset($cancelled, (array)$trigger['presetKeys'])) {
 						continue;
 					}
 					$contexts[] = [$trigger['once'] ? self::CASE_CONTEXT : 'cancel:' . $cancelled['id'], $cancelled['cancelledAt'] ?: $today];
@@ -1442,6 +1465,17 @@ class ProcessService {
 				// 0.80.0: einmal je Fall und Dokumentart, sobald ein Schriftstück dieser Art abgelegt ist (Upload oder Paperless).
 				$receivedAt = $facts['receivedKinds'][strtoupper((string)($trigger['documentKind'] ?? ''))] ?? null;
 				return $receivedAt !== null ? [['docin:' . strtoupper((string)$trigger['documentKind']), $receivedAt ?: $today]] : [];
+			case 'REQUIRED_DOCUMENT':
+				// 0.92.23: je erforderliche, noch offene Unterlage ein Schritt; mit „Unterlagen vollständig“ entstehen keine neuen.
+				$documents = $facts['requiredDocuments'];
+				if (!($documents['applicable'] ?? false) || ($documents['complete'] ?? false)) {
+					return [];
+				}
+				$contexts = [];
+				foreach ($documents['items'] as $item) {
+					$contexts[] = ['docreq:' . $item['key'], $facts['caseCreated'] ?: $today];
+				}
+				return $contexts;
 			case 'LABEL_REMOVED':
 				$removedAt = $facts['removedLabels'][(string)$trigger['label']] ?? null;
 				return $removedAt !== null && !isset($facts['labels'][(string)$trigger['label']]) ? [[self::CASE_CONTEXT, $removedAt ?: $today]] : [];
@@ -1466,6 +1500,16 @@ class ProcessService {
 				return $facts['precare']['fromPrecare'] ? [[self::CASE_CONTEXT, $facts['caseCreated'] ?: $today]] : [];
 		}
 		return [];
+	}
+
+	/** Trifft eine der gespeicherten Terminarten zu? „UEBERFUEHRUNG“ steht dabei für die Transportart Verstorbene. */
+	private static function matchesAnyPreset(array $schedule, array $presetKeys): bool {
+		foreach ($presetKeys as $presetKey) {
+			if (TransportOrderRules::scheduleMatchesPreset($schedule, (string)$presetKey)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Bezugsdatum für „Datum erreicht“; null = (noch) nicht bekannt. */
@@ -1499,6 +1543,7 @@ class ProcessService {
 			case 'LABEL_SET': return ProcessRules::labelMatches($facts['labels'], (string)($complete['label'] ?? ''), (string)($complete['value'] ?? ''));
 			case 'DOCUMENT_RECEIVED': return isset($facts['receivedKinds'][strtoupper((string)(($complete['documentKind'] ?? '') ?: ($step['trigger']['documentKind'] ?? '')))]);
 			case 'LABEL_REMOVED': return isset($facts['removedLabels'][(string)($complete['label'] ?? '')]) && !isset($facts['labels'][(string)($complete['label'] ?? '')]);
+			case 'REQUIRED_DOCUMENT_DONE': return self::requiredDocumentDone($facts['requiredDocuments'], $contextKey);
 			case 'QUOTE_CREATED': return $facts['quoteCreated'] !== '';
 			case 'ORDER_SIGNED': return $facts['orderSigned'] !== null;
 			case 'PRECARE_CONTRACT_SIGNED': return $facts['precare']['contracted'];
@@ -1572,7 +1617,7 @@ class ProcessService {
 						} continue;
 					}
 					$presets = $complete['presetKey'] !== '' ? [$complete['presetKey']] : $step['trigger']['presetKeys'];
-					if (in_array($schedule['presetKey'], $presets, true) && $schedule[$field]) {
+					if (self::matchesAnyPreset($schedule, $presets) && $schedule[$field]) {
 						return true;
 					}
 				}
@@ -1585,6 +1630,7 @@ class ProcessService {
 		return match ($step['dueReference']) {
 			'CASE_CREATED' => $facts['caseCreated'],
 			'DEATH_DATE' => $facts['deathDate'] !== '' ? $facts['deathDate'] : $anchor,
+			'REGISTRY_DUE' => trim((string)($facts['master']['registry_due_date'] ?? '')) !== '' ? (string)$facts['master']['registry_due_date'] : $anchor,
 			'CEREMONY' => $facts['ceremonyDate'] ?? $anchor,
 			'BURIAL' => $facts['burialDate'] ?? $anchor,
 			default => $anchor !== '' ? $anchor : $facts['today'],
@@ -1635,6 +1681,14 @@ class ProcessService {
 		}
 		if (str_starts_with($contextKey, 'dereg:')) {
 			return (string)($facts['deregistrations'][(int)substr($contextKey, 6)]['title'] ?? '');
+		}
+		if (str_starts_with($contextKey, 'docreq:')) {
+			foreach ($facts['requiredDocuments']['items'] ?? [] as $item) {
+				if ('docreq:' . $item['key'] === $contextKey) {
+					return (string)$item['name'];
+				}
+			}
+			return substr($contextKey, 7);
 		}
 		if (str_starts_with($contextKey, 'docin:')) {
 			return (string)($this->documentKinds->definition(substr($contextKey, 6))['name'] ?? substr($contextKey, 6));
@@ -1746,11 +1800,40 @@ class ProcessService {
 		return (string)$query->select('created_at')->from('bestatter_cases')->where($query->expr()->eq('id', $query->createNamedParameter($caseId)))->executeQuery()->fetchOne();
 	}
 
+	/**
+	 * 0.93.1: Land und Bundesland der Fall-Niederlassung für die Fristverschiebung an Wochenenden und Feiertagen.
+	 * Ohne Niederlassung oder ohne Treffer gelten Deutschland und der bundesweite Feiertagskalender.
+	 * @return array{0:string,1:string} [Ländercode, Bundesland]
+	 */
+	private function branchRegion(array $case, array $master): array {
+		$key = trim((string)($master['branch'] ?? ''));
+		if ($key === '') {
+			$key = trim((string)($case['branch'] ?? ''));
+		}
+		if ($key === '') {
+			return ['DE', ''];
+		}
+		try {
+			$query = $this->db->getQueryBuilder();
+			$row = $query->select('country_code', 'federal_state')->from('bestatter_branches')
+				->where($query->expr()->eq('branch_key', $query->createNamedParameter($key)))
+				->executeQuery()->fetchAssociative();
+			if (is_array($row)) {
+				$country = strtoupper(trim((string)($row['country_code'] ?? '')));
+				return [$country !== '' ? $country : 'DE', (string)($row['federal_state'] ?? '')];
+			}
+		} catch (\Throwable) {
+			// Ohne Niederlassungsdaten gilt die bundesweite Logik.
+		}
+		return ['DE', ''];
+	}
+
 	private function facts(array $case): array {
 		$caseId = (int)$case['id'];
 		$labelFacts = $this->labels->processFacts($caseId);
 		$labelNames = $this->labels->names();
 		$master = is_array($case['masterData'] ?? null) ? $case['masterData'] : [];
+		[$branchCountry, $branchState] = $this->branchRegion($case, $master);
 		$zone = new \DateTimeZone('Europe/Berlin');
 		$now = new \DateTimeImmutable('now', $zone);
 		$funeral = ProcessRules::funeralFacts((string)($case['burialVariantCode'] ?: ($master['burial_variant_code'] ?? '')), (string)($case['funeralType'] ?: ($master['funeral_type'] ?? '')), $this->customizing->valuesForKey('BURIAL_VARIANT'));
@@ -1782,9 +1865,9 @@ class ProcessService {
 			$type = (string)$row['record_type'];
 			$status = strtoupper((string)$row['status']);
 			if ($type === 'schedule') {
-				$scheduleMeta[(int)$row['id']] = ['title' => (string)$row['title'], 'date' => (string)$row['record_date'], 'presetKey' => strtoupper((string)($payload['schedulePresetKey'] ?? $payload['scheduleTypeKey'] ?? ''))];
+				$scheduleMeta[(int)$row['id']] = ['title' => (string)$row['title'], 'date' => (string)$row['record_date'], 'presetKey' => strtoupper((string)($payload['schedulePresetKey'] ?? $payload['scheduleTypeKey'] ?? '')), 'transportKind' => TransportOrderRules::kindOf($payload)];
 				if ($status === 'ABGESAGT') {
-					$cancelledSchedules[(int)$row['id']] = ['id' => (int)$row['id'], 'title' => (string)$row['title'], 'date' => (string)$row['record_date'], 'presetKey' => $scheduleMeta[(int)$row['id']]['presetKey'], 'cancelledAt' => $this->localDate((string)$row['updated_at'])];
+					$cancelledSchedules[(int)$row['id']] = ['id' => (int)$row['id'], 'title' => (string)$row['title'], 'date' => (string)$row['record_date'], 'presetKey' => $scheduleMeta[(int)$row['id']]['presetKey'], 'transportKind' => $scheduleMeta[(int)$row['id']]['transportKind'], 'cancelledAt' => $this->localDate((string)$row['updated_at'])];
 					continue;
 				}
 				$date = (string)$row['record_date'];
@@ -1797,6 +1880,7 @@ class ProcessService {
 				$schedules[] = [
 					'id' => (int)$row['id'], 'title' => (string)$row['title'], 'date' => $date, 'status' => $status,
 					'presetKey' => strtoupper((string)($payload['schedulePresetKey'] ?? $payload['scheduleTypeKey'] ?? '')),
+					'transportKind' => TransportOrderRules::kindOf($payload),
 					'confirmed' => $confirmed, 'done' => $status === 'ERLEDIGT' || ($confirmed && $end !== null && $end < $now),
 				];
 			} elseif ($type === 'document') {
@@ -1835,6 +1919,16 @@ class ProcessService {
 				if ($status !== 'ERLEDIGT') {
 					$openCaseTasks[] = ['id' => (int)$row['id'], 'processStepId' => (int)($payload['processStepId'] ?? 0)];
 				}
+			}
+		}
+		$finalDocuments = [];
+		foreach ($documents as $document) {
+			if (!in_array($document['status'], ['FINAL', 'UNTERSCHRIEBEN'], true) || $document['key'] === '') {
+				continue;
+			}
+			$date = $document['updated'] ?: $document['created'];
+			if (!isset($finalDocuments[$document['key']]) || $date > $finalDocuments[$document['key']]['date']) {
+				$finalDocuments[$document['key']] = ['date' => $date, 'title' => $document['title']];
 			}
 		}
 		usort($schedules, static fn (array $left, array $right): int => strcmp($left['date'], $right['date']));
@@ -1974,11 +2068,16 @@ class ProcessService {
 			$runsByStep[(int)$run['step_id']][] = $run;
 			$runIndex[(int)$run['step_id'] . '|' . (string)$run['context_key']] = true;
 			if ($step !== null && in_array($recordStatus, ['ERLEDIGT', 'GELOESCHT'], true)) {
-				$doneStepKeys[(int)$step['templateId'] . '|' . $step['key']] = true;
+				// 0.92.26: Ein nachgeführtes Standardablauf-Schrittpaar hat dieselbe Kennung wie der frühere
+				// Lauf. Für Auslöser zählt deshalb die beim Lauf gespeicherte Kennung, nicht der neue Zeilenschlüssel.
+				$runStepKey = trim((string)($run['step_key'] ?? ''));
+				$doneStepKeys[(int)$step['templateId'] . '|' . ($runStepKey !== '' ? $runStepKey : (string)$step['key'])] = true;
 			}
 		}
 		return [
 			'today' => $now->format('Y-m-d'),
+			// 0.93.1: Land/Bundesland der Niederlassung für ProcessRules::dueDate()
+			'branchCountry' => $branchCountry, 'branchState' => $branchState,
 			'caseCreated' => $this->localDate($this->caseCreatedAt($caseId)),
 			'processStart' => $this->caseCreatedAt($caseId),
 			'deathDate' => (string)($case['dateOfDeath'] ?: ($master['date_of_death'] ?? '')),
@@ -2007,12 +2106,15 @@ class ProcessService {
 			'quoteCreated' => $this->localDate($quoteCreated),
 			'orderSigned' => $orderSigned,
 			'documents' => $documents, 'sentDocuments' => $sentDocuments,
+			'finalDocuments' => $finalDocuments,
 			'deregistrations' => $deregistrations,
 			'cancelledSchedules' => array_values($cancelledSchedules), 'scheduleChanges' => $scheduleChanges,
 			'sideOrders' => $sideOrders, 'openInvoices' => $openInvoices,
 			// 0.76.0 – Marker
 			'labels' => $labelFacts['labels'], 'removedLabels' => $labelFacts['removedLabels'], 'labelNames' => $labelNames,
 			'receivedKinds' => $receivedKinds,
+			// 0.92.23 – erforderliche Unterlagen je Familienstand
+			'requiredDocuments' => $this->requiredDocumentFacts($case, $master, $receivedKinds),
 			// 0.89.7 – Vorsorge bzw. Sterbefall aus einer Vorsorge
 			'precare' => $this->precareFacts($case),
 		];
@@ -2095,7 +2197,7 @@ class ProcessService {
 				continue;
 			}
 			$meta = $scheduleMeta[$recordId];
-			$changes[] = ['id' => (int)$row['id'], 'scheduleId' => $recordId, 'title' => $meta['title'], 'presetKey' => $meta['presetKey'],
+			$changes[] = ['id' => (int)$row['id'], 'scheduleId' => $recordId, 'title' => $meta['title'], 'presetKey' => $meta['presetKey'], 'transportKind' => $meta['transportKind'] ?? '',
 				'date' => (string)($snapshot['date'] ?? $meta['date']), 'changedAt' => $this->localDate((string)$row['created_at'])];
 		}
 		return [$changes, $confirmedEver];
@@ -2151,7 +2253,7 @@ class ProcessService {
 		return null;
 	}
 
-	private function stepView(array $step, ?array $run, string $state, string $reason, string $uid, string $today): array {
+	private function stepView(array $step, ?array $run, string $state, string $reason, string $uid, string $today, array $finalDocuments = []): array {
 		$data = $run['record_data'] ?? [];
 		$assigneeUids = array_map('strval', (array)($data['assigneeUids'] ?? []));
 		$accessible = $run !== null && $uid !== '' && ($uid === ($run['record_owner'] ?? '') || $uid === ($run['record_assignee'] ?? '') || in_array($uid, $assigneeUids, true));
@@ -2171,6 +2273,7 @@ class ProcessService {
 			'autoCompleted' => !empty($data['autoCompleted']), 'autoCompletedReason' => (string)($data['autoCompletedReason'] ?? ''),
 			'skipReason' => (string)($data['skipReason'] ?? ''), 'accessible' => $accessible,
 			'actions' => $actions, 'completion' => ProcessRules::COMPLETIONS[$step['complete']['type']] ?? '',
+			'finalDocument' => $this->finalDocumentForStep($step, $finalDocuments),
 			// 0.92.18: erwartetes bzw. zu erstellendes Dokument (Dokumente → Gruppe „Offen“)
 			'expectedDocument' => $this->expectedDocument($step),
 			// Für den Reiter „Termine“: Schritt vereinbart einen Termin, folgt aus einem Termin oder hakt sich über einen Termin ab.
@@ -2181,10 +2284,157 @@ class ProcessService {
 	}
 
 	/**
+	 * 0.92.26: Sobald eine finale Ausgabe zu einem Dokument-Schritt vorliegt, zeigt der Schritt ihr Datum.
+	 * @param array<string,array{date:string,title:string}> $finalDocuments
+	 * @return array{key:string,label:string,date:string}|null
+	 */
+	private function finalDocumentForStep(array $step, array $finalDocuments): ?array {
+		$keys = [];
+		foreach ((array)($step['actions'] ?? []) as $action) {
+			if (($action['type'] ?? '') === 'DOCUMENT') {
+				$keys[] = strtoupper((string)($action['templateKey'] ?? ''));
+				foreach ((array)($action['templateKeys'] ?? []) as $key) {
+					$keys[] = strtoupper((string)$key);
+				}
+			}
+		}
+		if (in_array((string)($step['complete']['type'] ?? ''), ['DOCUMENT_FINAL', 'DOCUMENT_SENT'], true)) {
+			$keys[] = strtoupper((string)($step['complete']['templateKey'] ?? ''));
+		}
+		foreach (array_values(array_unique(array_filter($keys))) as $key) {
+			if (isset($finalDocuments[$key])) {
+				$label = $key === 'STERBEFALLANZEIGE_STANDESAMT' ? 'Sterbefallanzeige' : (string)$finalDocuments[$key]['title'];
+				return ['key' => $key, 'label' => $label, 'date' => (string)$finalDocuments[$key]['date']];
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * 0.92.18: Dokument, auf das ein Schritt wartet: Eingang einer Dokumentart (RECEIVE) oder Erzeugung einer Vorlage (CREATE).
 	 *
 	 * @return array{kind:string,key:string,name:string}|null
 	 */
+	/** 0.92.23: Auswertung der erforderlichen Unterlagen für den Abgleich (Sterbefälle; sonst nicht anwendbar). */
+	private function requiredDocumentFacts(array $case, array $master, array $receivedKinds): array {
+		if ($this->requiredDocuments === null || (string)($case['caseKind'] ?? CaseKinds::DEATH) !== CaseKinds::DEATH) {
+			return ['applicable' => false, 'items' => [], 'complete' => false];
+		}
+		try {
+			return ['applicable' => true] + RequiredDocumentRules::evaluate($master, $receivedKinds, $this->requiredDocuments->catalogItems());
+		} catch (\Throwable $error) {
+			$this->logger->warning('Erforderliche Unterlagen konnten nicht ausgewertet werden.', ['caseId' => (int)$case['id'], 'reason' => $error->getMessage()]);
+			return ['applicable' => false, 'items' => [], 'complete' => false];
+		}
+	}
+
+	/** Erledigt-Bedingung „Unterlage liegt vor oder ist geklärt“: Kennzeichen gesetzt, Unterlage erledigt oder (nach Familienstandswechsel) nicht mehr gefordert. */
+	public static function requiredDocumentDone(array $documents, string $contextKey): bool {
+		if (!($documents['applicable'] ?? false)) {
+			return false;
+		}
+		if ($documents['complete'] ?? false) {
+			return true;
+		}
+		if (!str_starts_with($contextKey, 'docreq:')) {
+			return ($documents['items'] ?? []) !== [] && array_filter($documents['items'], static fn (array $item): bool => !$item['done']) === [];
+		}
+		foreach ($documents['items'] ?? [] as $item) {
+			if ('docreq:' . $item['key'] === $contextKey) {
+				return (bool)$item['done'];
+			}
+		}
+		return true; // Unterlage gilt für den Familienstand nicht mehr
+	}
+
+	private static function requiredItemDone(array $documents, string $contextKey): bool {
+		foreach ($documents['items'] ?? [] as $item) {
+			if ('docreq:' . $item['key'] === $contextKey) {
+				return (bool)$item['done'];
+			}
+		}
+		return !str_starts_with($contextKey, 'docreq:');
+	}
+
+	/**
+	 * 0.92.23: „Unterlagen vollständig“ zurückgenommen – Schritte, die nur wegen des Kennzeichens erledigt wurden, wieder öffnen.
+	 * @return int Zahl der wieder geöffneten Aufgaben
+	 */
+	public function reopenRequiredDocumentRuns(int $caseId): int {
+		$query = $this->db->getQueryBuilder();
+		$rows = $query->select('r.id', 'r.record_id')->selectAlias('rec.owner_uid', 'record_owner')->from('bestatter_process_runs', 'r')
+			->leftJoin('r', 'bestatter_records', 'rec', $query->expr()->eq('rec.id', 'r.record_id'))
+			->where($query->expr()->eq('r.case_id', $query->createNamedParameter($caseId)))
+			->andWhere($query->expr()->like('r.context_key', $query->createNamedParameter('docreq:%')))
+			->executeQuery()->fetchAllAssociative();
+		$reopened = 0;
+		foreach ($rows as $row) {
+			if ((int)($row['record_id'] ?? 0) <= 0) {
+				continue;
+			}
+			try {
+				$record = $this->records->get((int)$row['record_id'], (string)($row['record_owner'] ?? '') ?: null);
+			} catch (\Throwable) {
+				continue;
+			}
+			if (($record['status'] ?? '') !== 'ERLEDIGT' || empty($record['data']['autoCompletedByDocumentsFlag'])) {
+				continue;
+			}
+			$data = $record['data'];
+			unset($data['autoCompleted'], $data['autoCompletedReason'], $data['autoCompletedByDocumentsFlag']);
+			$this->updateTask($record, 'OFFEN', $data);
+			$reopened++;
+		}
+		return $reopened;
+	}
+
+	/**
+	 * 0.93.1: Gibt es für den Fall einen offenen Lauf eines Schritts mit Auslöser „Abmeldung versendet“,
+	 * der zur Abmeldevorlage passt? Ein leerer templateKey im Auslöser gilt für jede Abmeldung.
+	 * Offen heißt: nicht ERLEDIGT, nicht GELÖSCHT und nicht SKIPPED_AUTO.
+	 */
+	public function hasOpenDeregistrationFeedback(int $caseId, string $templateKey): bool {
+		$templateKey = strtoupper(trim($templateKey));
+		$stepIds = [];
+		foreach ($this->allSteps() as $step) {
+			if (($step['trigger']['type'] ?? '') !== 'DEREGISTRATION_SENT') {
+				continue;
+			}
+			$wanted = strtoupper(trim((string)($step['trigger']['templateKey'] ?? '')));
+			if ($wanted !== '' && $wanted !== $templateKey) {
+				continue;
+			}
+			$stepIds[(int)$step['id']] = true;
+		}
+		if ($stepIds === []) {
+			return false;
+		}
+		$query = $this->db->getQueryBuilder();
+		$rows = $query->select('r.step_id', 'r.run_status', 'r.record_id')
+			->selectAlias('rec.status', 'record_status')
+			->from('bestatter_process_runs', 'r')
+			->leftJoin('r', 'bestatter_records', 'rec', $query->expr()->eq('rec.id', 'r.record_id'))
+			->where($query->expr()->eq('r.case_id', $query->createNamedParameter($caseId)))
+			->executeQuery()->fetchAllAssociative();
+		foreach ($rows as $row) {
+			if (!isset($stepIds[(int)$row['step_id']])) {
+				continue;
+			}
+			if (strtoupper((string)$row['run_status']) === 'SKIPPED_AUTO') {
+				continue;
+			}
+			$status = strtoupper((string)($row['record_status'] ?? ''));
+			if ((int)$row['record_id'] > 0 && $status === '') {
+				continue; // Aufgabe wurde gelöscht
+			}
+			if (in_array($status, ['ERLEDIGT', 'GELOESCHT'], true)) {
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
 	private function expectedDocument(array $step): ?array {
 		$type = (string)($step['complete']['type'] ?? '');
 		if ($type === 'DOCUMENT_RECEIVED') {
@@ -2264,6 +2514,9 @@ class ProcessService {
 		}
 		if ($trigger['type'] === 'DOCUMENT_RECEIVED') {
 			return 'startet, sobald ein Dokument „' . (string)($this->documentKinds->definition((string)$trigger['documentKind'])['name'] ?? $trigger['documentKind']) . '“ eingeht';
+		}
+		if ($trigger['type'] === 'REQUIRED_DOCUMENT') {
+			return 'entsteht je erforderliche Unterlage, sobald der Familienstand bekannt ist (Customizing → Erforderliche Unterlagen)';
 		}
 		if ($trigger['type'] === 'INVOICE_OVERDUE') {
 			return 'startet ' . ((int)$trigger['days'] > 0 ? (int)$trigger['days'] . ' Tag(e) nach dem Zahlungsziel einer offenen Rechnung' : 'am Zahlungsziel einer offenen Rechnung');

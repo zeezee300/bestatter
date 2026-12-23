@@ -1,0 +1,100 @@
+{
+  "template": "STANDARDABLAUF",
+  "changes": [
+    {
+      "op": "update",
+      "stepKey": "URNENBEISETZUNG",
+      "ifUnchanged": "e25eeba1dc81e907f620a300d1d57a60d88bbb59e7fcbea05e67d041a05cb429",
+      "step": {
+        "key": "URNENBEISETZUNG",
+        "phase": 4,
+        "title": "Urnenbeisetzung oder Urnenübergabe disponieren",
+        "description": "",
+        "sortOrder": 150,
+        "active": true,
+        "trigger": {
+          "type": "STEP_DONE",
+          "presetKeys": [],
+          "stepKey": "KREMATORIUM",
+          "once": false,
+          "templateKey": "",
+          "field": "",
+          "value": "",
+          "status": "",
+          "dateRef": "",
+          "days": 0,
+          "leadDays": 0,
+          "label": "",
+          "documentKind": ""
+        },
+        "applies": {
+          "scope": "CREMATION",
+          "ceremony": "ANY",
+          "pension": "ANY",
+          "deposit": "ANY",
+          "label": "",
+          "labelValue": ""
+        },
+        "complete": {
+          "type": "NONE",
+          "templateKey": "",
+          "presetKey": "",
+          "field": "",
+          "value": "",
+          "status": "",
+          "label": "",
+          "documentKind": ""
+        },
+        "actions": [
+          {
+            "key": "TERMIN_BEISETZUNG",
+            "type": "SCHEDULE",
+            "label": "Termin „Beisetzung“ anlegen",
+            "title": "",
+            "description": "",
+            "dueOffsetDays": 0,
+            "priority": "NORMAL",
+            "templateKey": "",
+            "templateKeys": [],
+            "sourceStatusAfter": "",
+            "caseStatusAfter": "",
+            "recipientCategory": "",
+            "schedulePresetKey": "BEISETZUNG",
+            "openForm": true,
+            "view": "",
+            "labelKey": "",
+            "labelValue": "",
+            "labelMode": "",
+            "repeatable": false
+          },
+          {
+            "key": "TERMIN_URNENTRANSPORT",
+            "type": "SCHEDULE",
+            "label": "Termin „Urnentransport“ anlegen",
+            "title": "",
+            "description": "",
+            "dueOffsetDays": 0,
+            "priority": "NORMAL",
+            "templateKey": "",
+            "templateKeys": [],
+            "sourceStatusAfter": "",
+            "caseStatusAfter": "",
+            "recipientCategory": "",
+            "schedulePresetKey": "URNENTRANSPORT",
+            "openForm": true,
+            "view": "",
+            "labelKey": "",
+            "labelValue": "",
+            "labelMode": "",
+            "repeatable": false
+          }
+        ],
+        "dueOffsetDays": 2,
+        "dueReference": "TRIGGER",
+        "role": "BESTATTER",
+        "priority": "NORMAL",
+        "required": true
+      }
+    }
+  ]
+}

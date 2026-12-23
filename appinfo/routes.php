@@ -16,6 +16,9 @@ return ['routes' => [
 	['name' => 'appUpdateApi#status', 'url' => '/api/app-update', 'verb' => 'GET'],
 	['name' => 'appUpdateApi#check', 'url' => '/api/app-update/check', 'verb' => 'POST'],
 	['name' => 'appUpdateApi#saveSettings', 'url' => '/api/app-update/settings', 'verb' => 'PUT'],
+	// 0.93.1: mitgelieferte Änderungen an Dokumentvorlagendefinitionen (nur Bestatter-Administration)
+	['name' => 'templateUpdateApi#status', 'url' => '/api/template-updates', 'verb' => 'GET'],
+	['name' => 'templateUpdateApi#apply', 'url' => '/api/template-updates/{file}/apply', 'verb' => 'POST', 'requirements' => ['file' => '[A-Za-z0-9_.-]+']],
 	// 0.92.17: Betriebsmodus Testbetrieb/Produktivbetrieb
 	['name' => 'operatingModeApi#status', 'url' => '/api/operating-mode', 'verb' => 'GET'],
 	['name' => 'operatingModeApi#productionStartPreview', 'url' => '/api/operating-mode/production-start', 'verb' => 'GET'],
@@ -99,6 +102,16 @@ return ['routes' => [
 	['name' => 'caseApi#createCase', 'url' => '/api/cases', 'verb' => 'POST'],
 	['name' => 'caseApi#getCase', 'url' => '/api/cases/{id}', 'verb' => 'GET'],
 	['name' => 'caseApi#caseCompleteness', 'url' => '/api/cases/{id}/completeness', 'verb' => 'GET'],
+	// 0.92.23: erforderliche Unterlagen je Familienstand, Angaben aus Unterlagen lesen
+	['name' => 'requiredDocumentApi#caseDocuments', 'url' => '/api/cases/{caseId}/required-documents', 'verb' => 'GET'],
+	['name' => 'requiredDocumentApi#updateItem', 'url' => '/api/cases/{caseId}/required-documents/{key}', 'verb' => 'PUT'],
+	['name' => 'requiredDocumentApi#setComplete', 'url' => '/api/cases/{caseId}/required-documents-complete', 'verb' => 'PUT'],
+	['name' => 'requiredDocumentApi#readDocument', 'url' => '/api/cases/{caseId}/documents/{recordId}/read', 'verb' => 'POST'],
+	['name' => 'requiredDocumentApi#documentReadStatus', 'url' => '/api/cases/{caseId}/documents/{recordId}/read', 'verb' => 'GET'],
+	['name' => 'requiredDocumentApi#applyDocumentData', 'url' => '/api/cases/{caseId}/documents/{recordId}/apply', 'verb' => 'POST'],
+	['name' => 'requiredDocumentApi#catalog', 'url' => '/api/required-documents', 'verb' => 'GET'],
+	['name' => 'requiredDocumentApi#saveCatalog', 'url' => '/api/required-documents', 'verb' => 'PUT'],
+	['name' => 'requiredDocumentApi#resetCatalog', 'url' => '/api/required-documents/reset', 'verb' => 'POST'],
 	['name' => 'caseApi#deleteCase', 'url' => '/api/cases/{id}', 'verb' => 'DELETE'],
 	['name' => 'caseApi#caseDeletionCheck', 'url' => '/api/cases/{id}/deletion-check', 'verb' => 'GET'],
 	['name' => 'caseApi#updateMasterData', 'url' => '/api/cases/{id}/master-data', 'verb' => 'PUT'],
@@ -272,6 +285,9 @@ return ['routes' => [
 	['name' => 'businessMailApi#history', 'url' => '/api/cases/{caseId}/business-mail', 'verb' => 'GET'],
 	['name' => 'businessMailApi#preview', 'url' => '/api/cases/{caseId}/business-mail/{recordId}/preview', 'verb' => 'GET'],
 	['name' => 'businessMailApi#send', 'url' => '/api/cases/{caseId}/business-mail/{recordId}/send', 'verb' => 'POST'],
+	// 0.92.29: Transportauftrag zusätzlich an eingeteilte Mitarbeitende (Vorschau und bestätigter Versand)
+	['name' => 'transportOrderMailApi#preview', 'url' => '/api/cases/{caseId}/transport-mail/{recordId}/preview', 'verb' => 'GET'],
+	['name' => 'transportOrderMailApi#send', 'url' => '/api/cases/{caseId}/transport-mail/{recordId}/send', 'verb' => 'POST'],
 	['name' => 'documentApi#allCaseFiles', 'url' => '/api/files', 'verb' => 'GET'],
 	['name' => 'documentApi#displayCasePdf', 'url' => '/api/cases/{caseId}/files/{fileId}/content.pdf', 'verb' => 'GET'],
 	['name' => 'documentApi#displayCaseFile', 'url' => '/api/cases/{caseId}/files/{fileId}/content', 'verb' => 'GET'],
@@ -288,6 +304,7 @@ return ['routes' => [
 	['name' => 'recordApi#createRecord', 'url' => '/api/records/{type}', 'verb' => 'POST'],
 	['name' => 'recordApi#updateRecord', 'url' => '/api/records/{id}', 'verb' => 'PUT'],
 	['name' => 'recordApi#deleteRecord', 'url' => '/api/records/{id}', 'verb' => 'DELETE'],
+	['name' => 'recordApi#generateTransportOrder', 'url' => '/api/records/{id}/transport-order', 'verb' => 'POST'], // 0.92.24
 	['name' => 'recordApi#syncGroupware', 'url' => '/api/groupware/sync', 'verb' => 'POST'],
 	['name' => 'recordApi#schedulePresets', 'url' => '/api/schedule-presets', 'verb' => 'GET'],
 	['name' => 'recordApi#schedulingCatalog', 'url' => '/api/scheduling', 'verb' => 'GET'],

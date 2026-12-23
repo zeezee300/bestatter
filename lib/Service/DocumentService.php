@@ -34,8 +34,12 @@ class DocumentService {
 		'RECHNUNG.docx' => ['94695c36a21897c5b60ac269830ceaad3af40f1dcd327b4bfe07540859582f41', 'fd2cb52eb43655c3b64fee1f337568991fbce7563ba3ddc58eb73b8d878f8d15', '0866b50e2f279c1e75fb672b512157920ce3017b59ff1db877b60e358be920ec', '86637af2b97441ea7e80b583dc1d87269363f663d92fd7600f4a535417beea74', 'd7578c49ca42d62d548d9a5fb7966199c103692ab1020142486102805337b7e4'],
 		'KORREKTUR.docx' => ['363560163ee34e23b7fb795b3f5ec81830ec3c632fa627101323c78bae22a62f', '535ccd1d754d2fd83c64fb9938ba9f0873b64fd2c86cc15b0586528b1c91ebce', 'a81e115329c0466fbfaea0f8c5d7ba8e4d64bc06b4e89042a00a30d39c6cce14', 'c5a9fc67aa8e39263e58a2585b2640bd9d54011ba549dc7a8a5df5f1cd3bb5b4'],
 		'KONDOLENZLISTE_DECKBLATT.docx' => ['d3cbb71fee50912b6137d8c07faeaf1aed9e1644cd4bcadd5d10125dfc4d879a'],
+		// 0.92.25: Stammdatenblatt ohne „Religionsangabe“; die Fassung mit „Stand: {{case.current_date}}“ (f4910a…) wird ersetzt.
 		// 0.92.21: Stammdatenblatt mit „Stand: {{case.current_date}}“ statt des festen Datums „18. August 2026“ (8d423e…).
-		'STAMMDATENBLATT.docx' => ['8d423ee478db8b48c77de4da271889dd2a60a4659212f7f6c03c65fe869cc68c'],
+		'STAMMDATENBLATT.docx' => ['f4910ac95e3cce55b1b3eb0cf9fb48046fd94b9d7bce5acb54feb651780b3e37', '8d423ee478db8b48c77de4da271889dd2a60a4659212f7f6c03c65fe869cc68c'],
+		// 0.92.25: Sterbefallanzeige ohne Religionszeile; Geschlecht ist Pflichtfeld. Beide bisherigen Standardfassungen werden ersetzt.
+		'STERBEFALLANZEIGE_STANDESAMT.docx' => ['e0f0dd4a77c311021d2e21d2038c469ddc3cffca7dc2ed029b4f5bb75062add3'],
+		'STERBEFALLANZEIGE_STANDESAMT_BEARBEITBAR.docx' => ['e62fec2e2418ff5d9f3a700a5f818bfd379a577244f91524b2aedaacf8fa5a19'],
 		// 0.81.0: Abmelde- und Mitteilungsschreiben nennen „Unser Zeichen“ (Fallnummer). Unveränderte Vorgängerfassungen werden ersetzt.
 		'RUNDFUNKBEITRAG_ABMELDUNG.docx' => ['cfdd239c992aa737db4428cc7d1179d7bcb6ddd42d7d55a5ee557b6bfceb6c7b'],
 		'VERTRAGSABMELDUNG_STANDARD.docx' => ['791adeb37e5bdbb73d4a54420978f5937856eb37bc1d007af6979c6621f0de23'],
@@ -47,6 +51,10 @@ class DocumentService {
 		// 0.92.7: Rentenservice-Formular übernimmt Absender, bisherige Anschrift, Eheschließung sowie Vorschussantrag und
 		// Witwe/Witwer aus der Abmeldung (Knopf „Formular erzeugen und anhängen“). Die Fassung bis 0.92.6 (f48fc6…) wird ersetzt.
 		'DP_RS_AENDERUNGSFORMULAR_BEARBEITBAR.docx' => ['f48fc6c9d3551f9e6182303189098d5bdc3dfc9000655f7bee3849b97de2a00e'],
+		// 0.93.0: Transportauftrag mit drei Fassungen über Bedingungsblöcke (Übernahmeprotokoll, Urnenbegleitschein,
+		// Lieferschein). Die bisherige Standardfassung (nur Übernahmeprotokoll) wird unverändert ersetzt.
+		// 0.93.1: „Wunsch laut Erfassung“ nur noch im Bedingungsblock für Verstorbene; die Fassung 0.93.0 (DBBE42…) wird ersetzt.
+		'TRANSPORTAUFTRAG.docx' => ['cc6f7fae3dfc38eb3901d41e58dd18c72ef615979120f1446f1029e0e5280933', 'dbbe4260a5fc45fa82e8bffe048898f6e630978ee08fb3cf8fd8f247c37ffecc'],
 	];
 
 	public function __construct(
@@ -71,6 +79,7 @@ class DocumentService {
 		private ?PrecareService $precare = null,
 		private ?ContactService $contacts = null,
 		private ?OperatingModeService $operatingMode = null,
+		private ?RequiredDocumentService $requiredDocuments = null,
 	) {
 	}
 
@@ -557,6 +566,11 @@ class DocumentService {
 				'{{schedule.einaescherung.date}}' => '15.09.2026', '{{schedule.einaescherung.time}}' => '09:00', '{{schedule.einaescherung.location}}' => 'Krematorium Bremen',
 				'{{schedule.trauerfeier.date}}' => '20.09.2026', '{{schedule.trauerfeier.time}}' => '11:00', '{{schedule.trauerfeier.location}}' => 'Trauerhalle Friedhof Riensberg, Bremen',
 				'{{schedule.beisetzung.date}}' => '20.09.2026', '{{schedule.beisetzung.time}}' => '12:00', '{{schedule.beisetzung.location}}' => 'Friedhof Riensberg, Bremen',
+				'{{transport.title}}' => 'Überführung – Mustermann', '{{transport.kind}}' => 'Überführung', '{{transport.kind_code}}' => 'VERSTORBENE', '{{transport.kind_label}}' => 'Verstorbene',
+				'{{transport.date}}' => '20.09.2026', '{{transport.time}}' => '09:00', '{{transport.end_time}}' => '10:00',
+				'{{transport.from}}' => 'Klinikum Bremen-Mitte', '{{transport.to}}' => 'Trauerhalle Friedhof Riensberg', '{{transport.from_contact}}' => 'Station 3', '{{transport.to_contact}}' => 'Hausmeister',
+				'{{transport.goods}}' => 'Verstorbene Person: Maria Mustermann', '{{transport.urn_number}}' => '12345/2026', '{{transport.documents}}' => 'Todesbescheinigung', '{{transport.notes}}' => 'Hintereingang',
+				'{{transport.distance_km}}' => '8 km', '{{transport.vehicle}}' => 'Überführungsfahrzeug', '{{transport.staff}}' => 'Anna Beispiel', '{{transport.external}}' => '', '{{transport.wish}}' => '',
 			],
 		];
 		$items = [
@@ -1674,7 +1688,7 @@ class DocumentService {
 	private function missingRequiredFields(array $case, array $definition, array $costing): array {
 		$m = $case['masterData'] ?? [];
 		$labels = [
-			'first_name' => 'Vorname', 'last_name' => 'Nachname', 'date_of_death_or_interval' => 'Sterbedatum oder Todeszeitraum',
+			'first_name' => 'Vorname', 'last_name' => 'Nachname', 'gender' => 'Geschlecht', 'date_of_death_or_interval' => 'Sterbedatum oder Todeszeitraum',
 			'registry_office' => 'Standesamt', 'place_of_death' => 'Sterbeort', 'pension_insurance_number' => 'Postrentennummer',
 			'order_client_name' => 'Auftraggeber', 'order_client_address' => 'Anschrift Auftraggeber',
 			'order_number' => 'KVA-/Auftragsnummer', 'order_date' => 'KVA-/Auftragsdatum', 'services' => 'beauftragte Leistungen',
@@ -2353,6 +2367,7 @@ class DocumentService {
 	 * value in the current document context is deliberately rendered empty.
 	 */
 	private function replaceTextPlaceholders(string $xml, array $values): string {
+		$xml = self::resolveConditionalBlocks($xml, $values);
 		$document = new \DOMDocument();
 		$document->preserveWhiteSpace = true;
 		if (!@$document->loadXML($xml, LIBXML_NONET)) {
@@ -2366,6 +2381,7 @@ class DocumentService {
 
 	private function replacePlaceholdersInNode(\DOMXPath $xpath, \DOMNode $context, array $values, bool $blankUnknown): void {
 		$paragraphs = $xpath->query($context instanceof \DOMDocument ? '//w:p' : './/w:p', $context);
+		$multiline = false;
 		foreach ($paragraphs ?: [] as $paragraph) {
 			$textNodes = [];
 			$text = '';
@@ -2383,7 +2399,156 @@ class DocumentService {
 				}
 				$replacement = array_key_exists($placeholder, $values) ? (string)$values[$placeholder] : $this->formattedPlaceholder($placeholder, $values);
 				$this->replaceTextRange($textNodes, (int)$offset, strlen((string)$placeholder), $replacement);
+				$multiline = $multiline || (in_array($placeholder, self::MULTILINE_PLACEHOLDERS, true) && str_contains($replacement, "\n"));
 			}
+			// 0.92.23: mehrzeilige Platzhalter (Unterlagenliste) als Zeilenumbrüche im selben Absatz
+			if ($multiline) {
+				foreach ($textNodes as $node) {
+					if (str_contains((string)$node->nodeValue, "\n")) {
+						$this->expandLineBreaks($node);
+					}
+				}
+			}
+			$multiline = false;
+		}
+	}
+
+	/**
+	 * 0.93.0: Bedingungsblöcke in DOCX-Vorlagen, zeilenweise als eigene Absätze:
+	 *   {{#if key=WERT}} … {{else}} … {{/if}}   oder   {{#if key}} … {{/if}}
+	 * Verglichen wird mit dem Platzhalterwert {{key}}. Blöcke dürfen verschachtelt sein. Die Steuerabsätze werden
+	 * entfernt; nicht gewählte Zweige samt Tabellen und Bildern verlassen das Dokument.
+	 *
+	 * @param array<string,string> $values
+	 */
+	public static function resolveConditionalBlocks(string $xml, array $values): string {
+		if (!str_contains($xml, '{{#if') && !str_contains($xml, '{{else}}') && !str_contains($xml, '{{/if}}')) {
+			return $xml;
+		}
+		$document = new \DOMDocument();
+		$document->preserveWhiteSpace = true;
+		if (!@$document->loadXML($xml, LIBXML_NONET)) {
+			return $xml;
+		}
+		$xpath = new \DOMXPath($document);
+		$xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+		$containers = [];
+		foreach ($xpath->query('//w:body | //w:tc | //w:hdr | //w:ftr') ?: [] as $container) {
+			$containers[] = $container;
+		}
+		foreach ($containers as $container) {
+			self::resolveConditionalContainer($container, $values);
+		}
+		return (string)$document->saveXML();
+	}
+
+	/** Ein Absatz, der nur einen Steuerbefehl enthält, liefert dessen Text; sonst null. */
+	private static function conditionalControl(\DOMNode $node): ?string {
+		if (!$node instanceof \DOMElement || $node->localName !== 'p') {
+			return null;
+		}
+		$text = '';
+		foreach ($node->getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 't') as $part) {
+			$text .= (string)$part->nodeValue;
+		}
+		$text = trim($text);
+		if ($text === '{{else}}') {
+			return 'else';
+		}
+		if ($text === '{{/if}}') {
+			return '/if';
+		}
+		return preg_match('/^\{\{#if\s+[A-Za-z0-9_.]+(?:\s*=\s*[^\s{}]+)?\}\}$/u', $text) === 1 ? $text : null;
+	}
+
+	private static function conditionalMatches(string $control, array $values): bool {
+		if (preg_match('/^\{\{#if\s+([A-Za-z0-9_.]+)(?:\s*=\s*([^\s{}]+))?\}\}$/u', $control, $match) !== 1) {
+			return false;
+		}
+		$actual = (string)($values['{{' . $match[1] . '}}'] ?? '');
+		if (isset($match[2]) && $match[2] !== '') {
+			return mb_strtoupper(trim($actual)) === mb_strtoupper(trim($match[2]));
+		}
+		return trim($actual) !== '' && !in_array(mb_strtolower(trim($actual)), ['0', 'false', 'nein'], true);
+	}
+
+	private static function resolveConditionalContainer(\DOMNode $container, array $values): void {
+		$root = [];
+		$stack = [];
+		$children = [];
+		foreach ($container->childNodes as $child) {
+			$children[] = $child;
+		}
+		foreach ($children as $child) {
+			$control = self::conditionalControl($child);
+			if ($control === null) {
+				if ($stack === []) {
+					$root[] = $child;
+				} else {
+					$frame = $stack[count($stack) - 1];
+					$frame->inElse ? $frame->otherwise[] = $child : $frame->then[] = $child;
+				}
+				continue;
+			}
+			if (str_starts_with($control, '{{#if')) {
+				$stack[] = (object)['control' => $control, 'inElse' => false, 'then' => [], 'otherwise' => []];
+				continue;
+			}
+			if ($stack === []) {
+				throw new \InvalidArgumentException('Dokumentvorlage: Bedingungsblock ohne öffnendes {{#if}}.');
+			}
+			$frame = $stack[count($stack) - 1];
+			if ($control === 'else') {
+				if ($frame->inElse) {
+					throw new \InvalidArgumentException('Dokumentvorlage: doppeltes {{else}} in einem Bedingungsblock.');
+				}
+				$frame->inElse = true;
+				continue;
+			}
+			array_pop($stack);
+			$chosen = self::conditionalMatches($frame->control, $values) ? $frame->then : $frame->otherwise;
+			if ($stack === []) {
+				array_push($root, ...$chosen);
+			} else {
+				$parent = $stack[count($stack) - 1];
+				foreach ($chosen as $chosenChild) {
+					$parent->inElse ? $parent->otherwise[] = $chosenChild : $parent->then[] = $chosenChild;
+				}
+			}
+		}
+		if ($stack !== []) {
+			throw new \InvalidArgumentException('Dokumentvorlage: Bedingungsblock ohne abschließendes {{/if}}.');
+		}
+		while ($container->firstChild !== null) {
+			$container->removeChild($container->firstChild);
+		}
+		foreach ($root as $child) {
+			$container->appendChild($child);
+		}
+	}
+
+	/** Platzhalter, deren Zeilen im Dokument als Zeilenumbruch (w:br) erscheinen. */
+	public const MULTILINE_PLACEHOLDERS = ['{{case.documents_missing_list}}', '{{case.documents_required_list}}', '{{transport.goods}}', '{{transport.notes}}'];
+
+	private function expandLineBreaks(\DOMNode $node): void {
+		$lines = explode("\n", (string)$node->nodeValue);
+		$run = $node->parentNode;
+		$document = $node->ownerDocument;
+		if ($run === null || $document === null) {
+			return;
+		}
+		$namespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+		$this->setTextNodeContent($node, (string)array_shift($lines));
+		$this->preserveTextWhitespace($node);
+		$after = $node;
+		foreach ($lines as $line) {
+			$break = $document->createElementNS($namespace, 'w:br');
+			$run->insertBefore($break, $after->nextSibling);
+			$text = $document->createElementNS($namespace, 'w:t');
+			$text->appendChild($document->createTextNode($line));
+			$text->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+			$run->insertBefore($text, $break->nextSibling);
+			$after = $text;
 		}
 	}
 
@@ -2438,6 +2603,18 @@ class DocumentService {
 		$value = (string)$node->nodeValue;
 		if ($node instanceof \DOMElement && $value !== trim($value)) {
 			$node->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+		}
+	}
+
+	/** 0.92.23: Liste der (offenen) Unterlagen für den Platzhalter; ohne Fall-ID (Vorschau) ein Beispiel. */
+	private function requiredDocumentText(array $case, string $key): string {
+		if ((int)($case['id'] ?? 0) <= 0 || $this->requiredDocuments === null) {
+			return "☐ Personalausweis bzw. Reisepass\n☐ Geburtsurkunde\n☐ Heirats- bzw. Eheurkunde\n☐ Sterbeurkunde des Ehepartners\n☐ Bestattungsvorsorgevertrag – wenn vorhanden";
+		}
+		try {
+			return $this->requiredDocuments->placeholderTexts($case)[$key] ?? '';
+		} catch (\Throwable) {
+			return '';
 		}
 	}
 
@@ -2510,6 +2687,9 @@ class DocumentService {
 			// 0.92.18: Nachweis der Geburt und Bezeichnung des Partners je Familienstand
 			'{{case.birth_register}}' => CaseFieldRules::registerNumber($m), '{{case.birth_register_reference}}' => CaseFieldRules::birthRegisterReference($m),
 			'{{case.birth_registration_label}}' => CaseFieldRules::BIRTH_REGISTRATION[CaseFieldRules::birthRegistration($m)], '{{case.partner_label}}' => CaseFieldRules::partnerLabel($m),
+			// 0.92.23: Unterlagen je Familienstand (offene bzw. alle) – mehrzeilig, je Unterlage eine Zeile
+			'{{case.documents_missing_list}}' => $this->requiredDocumentText($case, 'documents_missing_list'),
+			'{{case.documents_required_list}}' => $this->requiredDocumentText($case, 'documents_required_list'),
 			'{{auftrag_telefon}}' => $value('order_client_phone', $value('order_client_mobile')),
 			'{{order.client_phone}}' => $value('order_client_phone', $value('order_client_mobile')),
 			'{{urkunden_gebuehrenfrei}}' => $value('certificate_free_count', '2'),

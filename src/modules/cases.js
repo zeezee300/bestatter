@@ -4,6 +4,11 @@ import { createCaseAtAGlance } from './case-at-a-glance.js'
 import { REPORTER_CONTACT_CATEGORIES, birthFieldVisible, familyPresentation, registerNumberDisplay, registerWarnings, reporterGroupVisible } from './case-fields.js'
 import { CASE_KIND_LABELS, CASE_KIND_PLURALS, DEFAULT_ORDER_TYPES, PRECARE_LABELS, caseKindOf, caseDisplayName, masterSectionsFor, normalizeCaseKind, orderTypeLabel } from './case-kinds.js'
 import { localDay, recordDay } from './local-date.js'
+import { NEEDED_FIELD_LABELS, missingMasterFields } from './required-documents.js' // 0.92.23
+import { matchListValue } from './value-match.js' // 0.92.24
+import { createRegistryNeeds, insertFieldMark, REGISTRY_NEEDED_TITLE } from './registry-needs.js' // 0.92.26
+
+const NEEDED_MARK_TITLE = 'Wird für die Unterlagen bzw. Abmeldungen gebraucht'
 
 export function createCasesModule(ctx) {
 	const { state, sections, labels, listMap, fixedOptions } = ctx
@@ -22,6 +27,8 @@ export function createCasesModule(ctx) {
 	let searchRequest = 0
 	const glance = createCaseAtAGlance(ctx) // 0.92.18: Fall auf einen Blick, Aufgaben in Kurzform
 	const caseCreate = createCaseCreateModule(ctx) // 0.92.13: Anlage-Dialog mit Dokument und Vorlage (Sterbefall, Auftrag, Vorsorge)
+	const registryNeeds = createRegistryNeeds(ctx, contactsByCategory) // 0.92.26: Sterbefallanzeige – Pflichtfelder und Dringlichkeit
+	ctx.registryNeeds = registryNeeds
 	const familyFields = ['spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'spouse_date_of_death', 'spouse_death_place', 'marriage_date', 'marriage_place', 'partnership_date', 'divorce_date']
 
 	function familyState(data) {
@@ -48,8 +55,10 @@ export function createCasesModule(ctx) {
 	function listOptions(key, value) {
 		const list = state.customizing.find((entry) => entry.key === key), items = list?.items || []
 		// 0.92.18: ein gespeicherter Wert, den die Werteliste nicht mehr enthält, bleibt sichtbar und wird beim Speichern nicht geleert
-		const unlisted = value && !items.some((item) => String(item.value) === String(value)) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
-		return unlisted + items.map((item) => `<option value="${esc(item.value)}" ${String(item.value) === String(value) ? 'selected' : ''}>${esc(item.label)}</option>`).join('')
+		// 0.92.24: andere Schreibweise („Verwitwet“) wählt den Listeneintrag; beim Speichern wird der Listenwert geschrieben
+		const matched = matchListValue(items, value)
+		const unlisted = value && !matched ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
+		return unlisted + items.map((item) => `<option value="${esc(item.value)}" ${String(item.value) === matched ? 'selected' : ''}>${esc(item.label)}</option>`).join('')
 	}
 
 	/**
@@ -63,9 +72,10 @@ export function createCasesModule(ctx) {
 		const earth = code.startsWith('EARTH') || (!code && /erd/.test(type))
 		const cremation = code && !code.startsWith('EARTH')
 		const urnOnly = (item) => /urne/i.test(`${item.value} ${item.label}`)
-		const option = (item) => `<option value="${esc(item.value)}" ${String(item.value) === String(value) ? 'selected' : ''}>${esc(item.label)}</option>`
-		const unlisted = value && !items.some((item) => String(item.value) === String(value)) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
-		if (earth) return unlisted + items.filter((item) => !urnOnly(item) || String(item.value) === String(value)).map(option).join('')
+		const matched = matchListValue(items, value) // 0.92.24
+		const option = (item) => `<option value="${esc(item.value)}" ${String(item.value) === matched ? 'selected' : ''}>${esc(item.label)}</option>`
+		const unlisted = value && !matched ? `<option value="${esc(value)}" selected>${esc(value)} (nicht mehr in der Werteliste)</option>` : ''
+		if (earth) return unlisted + items.filter((item) => !urnOnly(item) || String(item.value) === matched).map(option).join('')
 		if (cremation) return `${unlisted}<optgroup label="Urnengräber">${items.filter(urnOnly).map(option).join('')}</optgroup><optgroup label="Weitere Grabarten (z. B. vorhandenes Familiengrab)">${items.filter((item) => !urnOnly(item)).map(option).join('')}</optgroup>`
 		return unlisted + items.map(option).join('')
 	}
@@ -82,11 +92,11 @@ export function createCasesModule(ctx) {
 	const labelOf = (key) => labelOverrides[key] || labels[key] || key
 
 	/** 0.92.21: Herkunft der Frist der Sterbefallanzeige unter dem Feld. */
-	function deadlineHint(key, data) {
-		if (key !== 'registry_due_date' || !data?.registry_due_date) return ''
+	function registryDeadlineHintText(data) {
+		if (!String(data?.registry_due_date || '').trim()) return ''
 		return String(data.registry_due_date_auto || '') === '1'
-			? '<small class="bp-field-hint">Berechnet: 3. Werktag nach dem Tod (§ 28 PStG, ohne Sa/So/Feiertage). Bei Bedarf überschreiben.</small>'
-			: '<small class="bp-field-hint">Von Hand eingetragen.</small>'
+			? 'Berechnet: 3. Werktag nach dem Tod (§ 28 PStG, ohne Sa/So/Feiertage). Bei Bedarf überschreiben.'
+			: 'Von Hand eingetragen.'
 	}
 
 	/** 0.92.21: „JJJJ-MM-TT“ unverändert, „T.M.JJJJ“ umgewandelt, sonst leer. */
@@ -123,13 +133,15 @@ export function createCasesModule(ctx) {
 				if (code) locate(variants)
 				let level = variants
 				const selects = []
+				const openDepth = code && path.length && (path[path.length - 1].children || []).length ? path.length : -1 // 0.92.24: offene Unterauswahl markieren
 				for (let depth = 0; level.length; depth++) {
 					const chosen = path[depth]?.value || ''
-					selects.push(`<label><span>${depth ? `Unterauswahl ${depth}` : 'Bestattungsvariante'}</span><select class="bp-field" data-burial-level="${depth}"><option value="">${depth ? 'Noch offen' : 'Bitte auswählen'}</option>${level.map((item) => `<option value="${esc(item.value)}" ${item.value === chosen ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}</select></label>`)
+					const mark = depth === openDepth ? '<abbr class="bp-needed-mark" title="Unterauswahl noch offen">!</abbr> ' : ''
+					selects.push(`<label${mark ? ' data-needed="1"' : ''}><span>${mark}${depth ? `Unterauswahl ${depth}` : 'Bestattungsvariante'}</span><select class="bp-field" data-burial-level="${depth}"><option value="">${depth ? 'Noch offen' : 'Bitte auswählen'}</option>${level.map((item) => `<option value="${esc(item.value)}" ${item.value === chosen ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}</select></label>`)
 					level = path[depth]?.children || []
 				}
 				const selected = path[path.length - 1]
-				const hint = selected?.metadata?.classificationPending ? '<small>Fachliche Katalogzuordnung noch offen; es werden keine Leistungen abgeleitet.</small>' : selected?.children?.length ? '<small>Unterauswahl noch offen; der Zwischenstand darf gespeichert werden.</small>' : ''
+				const hint = selected?.metadata?.classificationPending ? '<small>Fachliche Katalogzuordnung noch offen; es werden keine Leistungen abgeleitet.</small>' : selected?.children?.length ? `<small class="bp-needed-hint">Bitte die Unterauswahl treffen (z. B. ${esc(selected.children.slice(0, 2).map((child) => child.label).join(' oder '))}); der Zwischenstand darf gespeichert werden.</small>` : ''
 				return `<div class="bp-span-2" data-field="funeral_type"><input type="hidden" name="burial_variant_code" value="${esc(code)}"><div class="bp-form-grid">${selects.join('')}</div>${!code && value ? `<small>Bisherige Angabe: ${esc(value)}. Sie bleibt erhalten, bis eine Variante gewählt wird.</small>` : ''}${hint}</div>`
 			}
 		}
@@ -153,7 +165,8 @@ export function createCasesModule(ctx) {
 		if (key === 'birth_registration' && value === '') value = 'INLAND'
 		if (key === 'death_reporter_type' && value === '') value = 'BESTATTER'
 		if (fixedOptions[key]) {
-			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}">${fixedOptions[key].map(([option, label]) => `<option value="${option}" ${option === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
+			const reporterClass = key === 'death_reporter_type' ? ' class="bp-field-reporter-type"' : ''
+			return `<label data-field="${key}"${reporterClass}><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}">${fixedOptions[key].map(([option, label]) => `<option value="${option}" ${option === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
 		}
 		if (key === 'grave_type' && listMap[key]) {
 			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><select class="bp-field" name="${key}"><option value=""></option>${graveTypeOptions(listMap[key], value, data)}</select></label>`
@@ -168,15 +181,18 @@ export function createCasesModule(ctx) {
 			return `<label data-field="${key}"><span>${esc(labels[key])}</span><select class="bp-field" name="${key}" ${locked ? 'disabled' : ''}><option value="" ${!value ? 'selected' : ''}>Nicht zugeordnet</option>${legacy}${assigneeOptions(value)}</select>${locked ? `<input type="hidden" name="${key}" value="${esc(value)}">` : ''}</label>`
 		}
 		// 0.92.15: Krematorium wie Friedhof aus den Nextcloud-Kontakten (Kategorie „Krematorien“), z. B. für den Antrag auf Feuerbestattung.
-		if (['birth_registry_office', 'registry_office', 'guardian_contact', 'cemetery_contact', 'crematorium_contact'].includes(key) || key in REPORTER_CONTACT_CATEGORIES) {
+		// 0.92.24: Rentenversicherungsträger und Krankenkasse aus den Adressbüchern (Kontaktgruppen „Rentenversicherungsträger“ bzw. „GKV“);
+		// ohne passende Kontakte bleibt es ein Textfeld
+		const insuranceCategory = { pension_institution: 'Rentenversicherungsträger', health_insurance: 'GKV' }[key]
+		if ((insuranceCategory && contactsByCategory(insuranceCategory).length) || ['birth_registry_office', 'registry_office', 'guardian_contact', 'cemetery_contact', 'crematorium_contact'].includes(key) || key in REPORTER_CONTACT_CATEGORIES) {
 			// 0.92.18: Anzeigender – Bestatter, Polizeidienststelle oder beliebiger Kontakt (Kategorie leer = alle Kontakte)
-			const category = key in REPORTER_CONTACT_CATEGORIES ? REPORTER_CONTACT_CATEGORIES[key] : ['birth_registry_office', 'registry_office'].includes(key) ? 'Standesämter' : key === 'cemetery_contact' ? 'Friedhöfe' : key === 'crematorium_contact' ? 'Krematorien' : 'Betreuer'
+			const category = insuranceCategory || (key in REPORTER_CONTACT_CATEGORIES ? REPORTER_CONTACT_CATEGORIES[key] : ['birth_registry_office', 'registry_office'].includes(key) ? 'Standesämter' : key === 'cemetery_contact' ? 'Friedhöfe' : key === 'crematorium_contact' ? 'Krematorien' : 'Betreuer')
 			const contacts = category ? contactsByCategory(category) : (state.records.contact || []).filter((contact) => contact.data?.source !== 'nextcloud-group')
 			const options = contacts.map((item) => `<option value="${esc(item.title)}" ${item.title === value ? 'selected' : ''}>${esc(item.title)}</option>`).join('')
 			// 0.71.0: Freitext aus Schnellerfassung/Assistent (kein Adressbuch-Eintrag) sichtbar halten statt beim nächsten Speichern zu verlieren.
 			const unmatched = value && !contacts.some((item) => item.title === value) ? `<option value="${esc(value)}" selected>${esc(value)} (nicht im Adressbuch – bitte zuordnen oder „Neu“)</option>` : ''
 			const empty = key === 'death_reporter_undertaker' ? `Eigener Betrieb${ownBranchName() ? ` (${esc(ownBranchName())})` : ''}` : ''
-			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><div class="bp-contact-field"><select class="bp-field" name="${key}"><option value="">${empty}</option>${unmatched}${options}</select><button type="button" class="bp-secondary bp-add-contact" data-contact-category="${category || 'Anzeigende'}" data-contact-target="${key}">Neu</button></div></label>`
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><div class="bp-contact-field"><select class="bp-field" name="${key}"><option value="">${empty}</option>${unmatched}${options}</select><button type="button" class="bp-secondary bp-add-contact" data-contact-category="${category || 'Anzeigende'}" data-contact-target="${key}">Neu</button></div>${key === 'registry_office' ? registryNeeds.officeHint(data) : ''}</label>`
 		}
 		const required = key === 'last_name' || (key === 'first_name' && caseKindOf(state.currentCase) !== 'AUFTRAG') // 0.92.10: Pflichtfelder sichtbar (wie masterNamesMissing)
 		// 0.92.21: Datumsfelder: „04.05.2019“ aus Altdaten oder Schnellerfassung ins Datumsformat übernehmen; nicht lesbarer Freitext
@@ -187,7 +203,12 @@ export function createCasesModule(ctx) {
 			if (iso) value = iso
 			else inputType = 'text'
 		}
-		return `<label data-field="${key}"><span>${esc(labelOf(key))}${required ? '<abbr class="bp-required" title="Pflichtfeld" aria-hidden="true">*</abbr>' : ''}</span><input class="bp-field" name="${key}" type="${inputType}" ${required ? 'aria-required="true"' : ''} ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}">${deadlineHint(key, data)}</label>`
+		if (key === 'registry_due_date') {
+			// 0.93.1: Frist automatisch aus Sterbedatum und Niederlassung berechnen lassen; der Merker wird mitgespeichert.
+			const hintText = registryDeadlineHintText(data)
+			return `<label data-field="${key}"><span>${esc(labelOf(key))}</span><div class="bp-contact-field"><input class="bp-field" name="${key}" type="${inputType}" value="${esc(value)}"><button type="button" class="bp-secondary bp-registry-due-auto" data-registry-due-auto>automatisch berechnen</button></div><input type="hidden" name="registry_due_date_auto" value="${esc(String(data.registry_due_date_auto ?? ''))}"><small class="bp-field-hint" data-registry-due-hint ${hintText ? '' : 'hidden'}>${esc(hintText)}</small></label>`
+		}
+		return `<label data-field="${key}"><span>${esc(labelOf(key))}${required ? '<abbr class="bp-required" title="Pflichtfeld" aria-hidden="true">*</abbr>' : ''}</span><input class="bp-field" name="${key}" type="${inputType}" ${required ? 'aria-required="true"' : ''} ${key === 'newborn_lifetime_hours' ? 'min="0" step="1"' : ['body_height_cm','body_weight_kg'].includes(key) ? 'min="1" step="1"' : ''} value="${esc(value)}"></label>`
 	}
 
 	if (labels) Object.assign(labels, PRECARE_LABELS)
@@ -206,9 +227,111 @@ export function createCasesModule(ctx) {
 		return `<p class="bp-section-help bp-register-number">${display ? `Geburtsregisternummer: <b>${esc(display)}</b>` : ''}${warnings.map((warning) => `<span class="bp-warning-text"> ${esc(warning)}</span>`).join('')}</p>`
 	}
 
+	const currentSectionSet = () => masterSectionsFor(state.currentCase, orderTypes()) || sections
+
+	function neededHintHtml(needed) {
+		if (!needed.length || state.masterTab !== 'Personendaten') return ''
+		return `<p class="bp-section-help bp-needed-hint">Noch offen für die Unterlagen: ${needed.map((key) => esc(NEEDED_FIELD_LABELS[key] || labels[key] || key)).join(', ')} (mit „!“ markiert).</p>`
+	}
+
+	/**
+	 * 0.93.1: Markierungen, Hinweise und Zähler aus dem aktuellen Formularstand neu berechnen – ohne Neuaufbau
+	 * (Fokus und Cursor bleiben) und ohne Speichern. Sterbefall- und Unterlagen-Marke sind getrennt und
+	 * entfernen sich nicht gegenseitig; beide können am selben Feld stehen.
+	 */
+	function refreshMasterNeeds(explicitData = null) {
+		const scope = ctx.root || document
+		const form = scope.querySelector?.('#case-form') || document.getElementById('case-form')
+		if (!form) return
+		const base = state.currentCase?.masterData || {}
+		const data = explicitData && typeof explicitData === 'object'
+			? { ...base, ...explicitData }
+			: { ...base, ...Object.fromEntries(new FormData(form)) }
+		const required = ctx.requiredDocumentsEvaluation ? ctx.requiredDocumentsEvaluation() : null
+		const needed = required ? missingMasterFields(data, required) : []
+		const neededSet = new Set(needed)
+		const registrySet = new Set(registryNeeds.missing(data))
+		const syncMark = (span, selector, wanted, html) => {
+			const existing = span.querySelector(`:scope > ${selector}`)
+			if (wanted && !existing) span.insertAdjacentHTML('afterbegin', html)
+			else if (!wanted && existing) {
+				if (existing.nextSibling?.nodeType === 3 && existing.nextSibling.textContent === ' ') existing.nextSibling.remove()
+				existing.remove()
+			}
+		}
+		form.querySelectorAll('label[data-field]').forEach((label) => {
+			const key = label.dataset.field
+			const span = label.querySelector(':scope > span')
+			if (!span) return
+			if (neededSet.has(key)) label.dataset.needed = '1'
+			else delete label.dataset.needed
+			if (registrySet.has(key)) label.dataset.registryNeeded = '1'
+			else delete label.dataset.registryNeeded
+			syncMark(span, '.bp-needed-mark:not(.bp-registry-needed-mark)', neededSet.has(key), `<abbr class="bp-needed-mark" title="${NEEDED_MARK_TITLE}">!</abbr> `)
+			syncMark(span, '.bp-registry-needed-mark', registrySet.has(key), `<abbr class="bp-needed-mark bp-registry-needed-mark" title="${REGISTRY_NEEDED_TITLE}">!</abbr> `)
+		})
+		const registrySlot = form.querySelector('[data-registry-needs-slot]')
+		if (registrySlot) registrySlot.innerHTML = registryNeeds.hint(data)
+		// 0.93.2: Standesamt-Vorschlag folgt dem Sterbeort sofort (bisher erst nach Reiterwechsel).
+		const officeLabel = form.querySelector('label[data-field="registry_office"]')
+		if (officeLabel) {
+			const html = registryNeeds.officeHint(data)
+			const current = officeLabel.querySelector(':scope > .bp-registry-office-suggestion')
+			if ((current?.outerHTML || '') !== html) {
+				current?.remove()
+				if (html) officeLabel.insertAdjacentHTML('beforeend', html)
+			}
+		}
+		const neededSlot = form.querySelector('[data-needed-hint-slot]')
+		if (neededSlot) neededSlot.innerHTML = neededHintHtml(needed)
+		const tabs = form.previousElementSibling?.matches?.('.bp-master-subtabs') ? form.previousElementSibling : scope.querySelector?.('.bp-master-subtabs')
+		if (!tabs) return
+		const sectionSet = currentSectionSet()
+		tabs.querySelectorAll('[data-master-tab]').forEach((button) => {
+			const keys = (sectionSet[button.dataset.masterTab] || []).flatMap(([, entries]) => entries)
+			const open = needed.filter((key) => keys.includes(key)).length + registryNeeds.countIn(data, keys)
+			const counter = button.querySelector(':scope > .bp-needed-count')
+			if (open > 0) {
+				const title = `${open} Angabe(n) offen – Unterlagen bzw. Sterbefallanzeige`
+				if (counter) {
+					counter.textContent = String(open)
+					counter.title = title
+				} else {
+					button.insertAdjacentHTML('beforeend', ` <span class="bp-needed-count" title="${esc(title)}">${open}</span>`)
+				}
+			} else counter?.remove()
+		})
+	}
+
+	/** 0.93.1: Nach dem Speichern berechnete Frist, Merker und Hinweistext im bestehenden Formular nachziehen. */
+	function syncRegistryDeadlineField() {
+		const scope = ctx.root || document
+		const label = scope.querySelector?.('#case-form label[data-field="registry_due_date"]')
+		if (!label) return
+		const master = state.currentCase?.masterData || {}
+		const input = label.querySelector('input[name="registry_due_date"]')
+		if (input) {
+			const next = isoDateValue(master.registry_due_date) || String(master.registry_due_date ?? '')
+			if (input.value !== next) input.value = next
+		}
+		const auto = label.querySelector('input[name="registry_due_date_auto"]')
+		if (auto) auto.value = String(master.registry_due_date_auto ?? '')
+		const hint = label.querySelector('[data-registry-due-hint]')
+		if (hint) {
+			const text = registryDeadlineHintText(master)
+			hint.textContent = text
+			hint.hidden = !text
+		}
+	}
+
+	// Auch ohne Object.assign(context, casesModule) verfügbar (z. B. für Tests und andere Module).
+	ctx.refreshMasterNeeds = refreshMasterNeeds
+	ctx.syncRegistryDeadlineField = syncRegistryDeadlineField
+	ctx.registryDeadlineHintText = registryDeadlineHintText
+
 	function masterDataForm(data) {
 		// 0.89.7: Bereiche je Vorgangsart (Auftrag: Kunde bzw. verstorbene Person, Vorsorge: Person und Wünsche)
-		const sectionSet = masterSectionsFor(state.currentCase, orderTypes()) || sections
+		const sectionSet = currentSectionSet()
 		if (!sectionSet[state.masterTab]) state.masterTab = Object.keys(sectionSet)[0]
 		const groups = sectionSet[state.masterTab]
 		const exact = String(data.death_time_mode || 'EXAKT').toUpperCase()
@@ -221,7 +344,7 @@ export function createCasesModule(ctx) {
 			if (['Ehepartner/in', 'Ehe / Lebenspartnerschaft'].includes(title) && !family.showDetails) return ''
 			if (!reporterGroupVisible(title, data)) return ''
 			const help = title === 'Todeszeitpunkt' ? '<p class="bp-section-help">Entweder exaktes Sterbedatum und Sterbezeit erfassen oder einen Zeitraum von/bis angeben.</p>' : ''
-			const fields = keys.filter((key) => !['found_at', 'place_found'].includes(key)).filter((key) => birthFieldVisible(key, data) && (!['Ehepartner/in', 'Ehe / Lebenspartnerschaft'].includes(title) || familyView.visible(key))).filter((key) => {
+			const fields = keys.filter((key) => !['found_at', 'place_found'].includes(key)).filter((key) => birthFieldVisible(key, data) && reporterGroupVisible(key, data) && (!['Ehepartner/in', 'Ehe / Lebenspartnerschaft'].includes(title) || familyView.visible(key))).filter((key) => {
 				if (state.masterTab !== 'Sterbedaten') return true
 				if (['date_of_death', 'time_of_death'].includes(key)) return exact === 'EXAKT'
 				if (['death_time_from', 'death_time_to'].includes(key)) return exact === 'ZEITRAUM'
@@ -231,9 +354,17 @@ export function createCasesModule(ctx) {
 			return `<section class="bp-field-section"><h3>${esc(heading)}</h3>${help}<div class="bp-form-grid">${fields}</div>${title === 'Geburt' ? birthRegisterNote(data) : ''}</section>`
 		}).join('')
 		labelOverrides = {}
+		// 0.92.23: Felder, die für die Unterlagen je Familienstand bzw. Abmeldungen gebraucht werden und leer sind, mit „!“ kennzeichnen
+		const required = ctx.requiredDocumentsEvaluation ? ctx.requiredDocumentsEvaluation() : null
+		const needed = required ? missingMasterFields(data, required) : []
+		let marked = needed.reduce((html, key) => insertFieldMark(html, key, `<abbr class="bp-needed-mark" title="${NEEDED_MARK_TITLE}">!</abbr> `, 'data-needed="1"'), content)
+		marked = registryNeeds.markFields(marked, data)
+		const neededIn = (name) => needed.filter((key) => (sectionSet[name] || []).some(([, keys]) => keys.includes(key))).length
+		const registryIn = (name) => registryNeeds.countIn(data, (sectionSet[name] || []).flatMap(([, keys]) => keys))
+		const neededHint = neededHintHtml(needed)
 		const kindHint = caseKindOf(state.currentCase) === 'AUFTRAG' && sectionSet.Kunde ? '<p class="bp-section-help">Anschrift, Firma, USt-IdNr. und Rechnungsempfänger erfassen Sie im Reiter „Auftrag / KVA“.</p>' : caseKindOf(state.currentCase) === 'VORSORGE' && state.masterTab === 'Wünsche' ? '<p class="bp-section-help">Die Wünsche gehen beim Einlösen der Vorsorge in die gleichnamigen Felder des Sterbefalls über. Vertrauenspersonen erfassen Sie unter „Kontakte“.</p>' : ''
-		const guidance = `${caseCreate.summaryBanner()}${kindHint}${family.messages.length ? `<div class="bp-family-guidance" role="status">${family.messages.map((message) => `<p>${esc(message)}</p>`).join('')}</div>` : ''}`
-		return `<div class="bp-subtabs bp-master-subtabs">${Object.keys(sectionSet).map((name) => `<button class="${state.masterTab === name ? 'active' : ''}" data-master-tab="${esc(name)}">${esc(name)}</button>`).join('')}</div><form id="case-form" class="bp-master-form bp-case-form">${guidance}${content}<div class="bp-save-state bp-save-mirrored" id="case-save-state">Änderungen werden automatisch gespeichert.</div></form>`
+		const guidance = `${caseCreate.summaryBanner()}${kindHint}<div class="bp-registry-needs-slot" data-registry-needs-slot>${registryNeeds.hint(data)}</div><div class="bp-needed-hint-slot" data-needed-hint-slot>${neededHint}</div>${family.messages.length ? `<div class="bp-family-guidance" role="status">${family.messages.map((message) => `<p>${esc(message)}</p>`).join('')}</div>` : ''}`
+		return `<div class="bp-subtabs bp-master-subtabs">${Object.keys(sectionSet).map((name) => { const open = neededIn(name) + registryIn(name); return `<button class="${state.masterTab === name ? 'active' : ''}" data-master-tab="${esc(name)}">${esc(name)}${open ? ` <span class="bp-needed-count" title="${open} Angabe(n) offen – Unterlagen bzw. Sterbefallanzeige">${open}</span>` : ''}</button>` }).join('')}</div><form id="case-form" class="bp-master-form bp-case-form">${guidance}${marked}<div class="bp-save-state bp-save-mirrored" id="case-save-state">Änderungen werden automatisch gespeichert.</div></form>`
 	}
 
 	/**
@@ -469,5 +600,5 @@ export function createCasesModule(ctx) {
 		ctx.root.querySelector('[data-close-side-order-create]')?.addEventListener('click',()=>{const details=ctx.root.querySelector('.bp-side-order-create');if(details)details.open=false})
 	}
 
-	return { currentUser, assigneeOptions, listOptions, contactsByCategory, fieldType, field, masterDataForm, caseList, overview, dashboardView, caseOverview, sideOrdersPanel, loadCaseSearch, bindCaseSearch, bindSideOrders, showNewKindCase, openCaseCreate: (kind) => caseCreate.open(kind) }
+	return { currentUser, assigneeOptions, listOptions, contactsByCategory, fieldType, field, masterDataForm, refreshMasterNeeds, syncRegistryDeadlineField, registryDeadlineHintText, caseList, overview, dashboardView, caseOverview, sideOrdersPanel, loadCaseSearch, bindCaseSearch, bindSideOrders, showNewKindCase, openCaseCreate: (kind) => caseCreate.open(kind) }
 }

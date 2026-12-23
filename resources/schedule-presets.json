@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Terminvorlagen für den Knopf „Termin anlegen“ und die Terminart-Auswahl im Terminformular. Dauer und Puffer der Konfliktprüfung werden unter Customizing → Terminplanung gepflegt.",
+  "description": "Terminvorlagen für den Knopf „Termin anlegen“ und die Terminart-Auswahl im Terminformular. Dauer und Puffer der Konfliktprüfung werden unter Customizing → Terminplanung gepflegt. Die Fahrzeugschlüssel der Transport-Terminarten (UEBERFUEHRUNGSFAHRZEUG, BESTATTUNGSWAGEN) sind Beispielschlüssel: Der Server ordnet die Standard-Transportterminarten beim Seed bzw. Katalog den vorhandenen aktiven Fahrzeugen (Ressourcentyp VEHICLE) zu, solange ihnen keine nutzbare aktive Fahrzeugressource zugeordnet ist und nur Beispielschlüssel oder nichts eingetragen sind.",
   "schedulePresets": [
     {
       "key": "BERATUNG",
@@ -18,7 +18,46 @@
       "scheduleKind": "EXTERNAL_APPOINTMENT",
       "appointmentCategory": "Überführung",
       "durationMinutes": 60,
-      "priority": "HOCH"
+      "priority": "HOCH",
+      "transportKind": "VERSTORBENE",
+      "allowedResourceKeys": ["UEBERFUEHRUNGSFAHRZEUG", "BESTATTUNGSWAGEN"],
+      "defaultResourceKeys": ["UEBERFUEHRUNGSFAHRZEUG"]
+    },
+    {
+      "key": "URNENTRANSPORT",
+      "label": "Urnentransport",
+      "title": "Urnentransport",
+      "scheduleKind": "EXTERNAL_APPOINTMENT",
+      "appointmentCategory": "Urnentransport",
+      "durationMinutes": 60,
+      "priority": "HOCH",
+      "transportKind": "URNE",
+      "allowedResourceKeys": ["UEBERFUEHRUNGSFAHRZEUG", "BESTATTUNGSWAGEN"],
+      "defaultResourceKeys": ["UEBERFUEHRUNGSFAHRZEUG"]
+    },
+    {
+      "key": "TRANSPORT_BLUMENSCHMUCK",
+      "label": "Transport Blumenschmuck",
+      "title": "Transport Blumenschmuck",
+      "scheduleKind": "EXTERNAL_APPOINTMENT",
+      "appointmentCategory": "Transport Blumenschmuck",
+      "durationMinutes": 60,
+      "priority": "NORMAL",
+      "transportKind": "WAREN",
+      "allowedResourceKeys": ["BESTATTUNGSWAGEN", "UEBERFUEHRUNGSFAHRZEUG"],
+      "defaultResourceKeys": ["BESTATTUNGSWAGEN"]
+    },
+    {
+      "key": "TRANSPORT_AUSSTATTUNG",
+      "label": "Transport Ausstattung",
+      "title": "Transport Ausstattung",
+      "scheduleKind": "EXTERNAL_APPOINTMENT",
+      "appointmentCategory": "Transport Ausstattung",
+      "durationMinutes": 60,
+      "priority": "NORMAL",
+      "transportKind": "WAREN",
+      "allowedResourceKeys": ["BESTATTUNGSWAGEN", "UEBERFUEHRUNGSFAHRZEUG"],
+      "defaultResourceKeys": ["BESTATTUNGSWAGEN"]
     },
     {
       "key": "AUFBAHRUNG",

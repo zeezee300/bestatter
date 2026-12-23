@@ -24,6 +24,7 @@ import { createPaperlessModule } from '../modules/paperless.js'
 import { createPrecareModule } from '../modules/precare.js'
 import { createProcessModule } from '../modules/process.js'
 import { createRecordsModule } from '../modules/records.js'
+import { createRequiredDocumentsModule } from '../modules/required-documents.js'
 import { createSetupPackageModule } from '../modules/setup-package.js'
 
 export function createModules(context) {
@@ -48,6 +49,8 @@ export function createModules(context) {
 	Object.assign(context, commercialModule)
 	const documentsModule = createDocumentsModule(context)
 	Object.assign(context, documentsModule)
+	// 0.92.23: Erforderliche Unterlagen je Familienstand, Angaben aus Dokument lesen
+	Object.assign(context, createRequiredDocumentsModule(context))
 	const orderFormModule = createOrderFormModule(context)
 	Object.assign(context, orderFormModule)
 	const setupPackageModule = createSetupPackageModule(context)

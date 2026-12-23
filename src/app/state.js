@@ -150,6 +150,7 @@ export function createInitialState(savedWorkspace = {}) {
 		reportSummary: null,
 		valueListKey: globalThis.localStorage?.getItem('bestatter:value-list-key') || '',
 		process: null,
+		taskProcess: {}, // 0.92.27: je Fall gebündelte Ablaufübersicht für Terminaktionen in der Aufgabenliste
 		processAdmin: null,
 		processDraft: null,
 		processDraftDirty: false,

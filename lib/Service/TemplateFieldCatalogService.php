@@ -107,7 +107,21 @@ class TemplateFieldCatalogService {
 			'{{case.death_reporter_address}}' => 'Anschrift des Anzeigenden',
 			'{{case.death_reporter_type_label}}' => 'Art des Anzeigenden (Bestattungsunternehmen, Polizei, Einrichtung, andere)',
 			'{{case.partner_label}}' => 'Bezeichnung des Partners je Familienstand (Ehepartner/in, Lebenspartner/in …)',
+			// 0.92.23: Unterlagen je Familienstand (Customizing → Erforderliche Unterlagen)
+			'{{case.documents_missing_list}}' => 'Noch fehlende Unterlagen je Familienstand, je Zeile „☐ Unterlage“ (Vorlage „Benötigte Unterlagen“)',
+			'{{case.documents_required_list}}' => 'Alle erforderlichen Unterlagen je Familienstand, je Zeile „☐ Unterlage“',
 			'{{urkunden_international}}' => 'Anzahl internationaler Sterbeurkunden (gebührenpflichtig)',
+			// 0.92.24: Transportauftrag am Termin (Vorlage „Transportauftrag“)
+			'{{transport.title}}' => 'Bezeichnung des Termins', '{{transport.kind}}' => 'Art des Transports (z. B. Überführung)',
+			'{{transport.kind_code}}' => 'Transportart-Schlüssel (VERSTORBENE, URNE, WAREN)', '{{transport.kind_label}}' => 'Transportart (Verstorbene, Urne, Waren und Ausstattung)',
+			'{{transport.date}}' => 'Datum des Transports', '{{transport.time}}' => 'Beginn des Transports', '{{transport.end_time}}' => 'Ende (geplant)',
+			'{{transport.from}}' => 'Abholort', '{{transport.to}}' => 'Zielort', '{{transport.from_contact}}' => 'Ansprechpartner am Abholort',
+			'{{transport.to_contact}}' => 'Ansprechpartner am Zielort', '{{transport.goods}}' => 'Was wird transportiert',
+			'{{transport.urn_number}}' => 'Einäscherungs-/Urnennummer',
+			'{{transport.documents}}' => 'Mitzunehmende Unterlagen', '{{transport.notes}}' => 'Hinweise (Zugang, Etage, Trage …)',
+			'{{transport.distance_km}}' => 'Entfernung in km', '{{transport.vehicle}}' => 'Fahrzeug bzw. Ressourcen des Termins',
+			'{{transport.staff}}' => 'Fahrer/Mitarbeitende des Termins', '{{transport.external}}' => 'Externe Beteiligte des Termins',
+			'{{transport.wish}}' => 'Wunsch zur Abholung laut Erfassung',
 			'{{case.crematorium}}' => 'Krematorium (Name aus den Nextcloud-Kontakten)',
 			'{{case.crematorium_address}}' => 'Anschrift des Krematoriums (aus den Nextcloud-Kontakten)',
 			'{{case.cemetery_address}}' => 'Anschrift des Friedhofs (aus den Nextcloud-Kontakten)',
@@ -211,7 +225,7 @@ class TemplateFieldCatalogService {
 		sort($placeholders, SORT_NATURAL | SORT_FLAG_CASE);
 		$result = array_map(function (string $placeholder) use ($labels, $special): array {
 			$key = trim($placeholder, '{}');
-			$source = str_starts_with($key, 'schedule.') ? 'Termin des Falls je Terminart' : (str_starts_with($key, 'case.') ? 'Fallstammdaten / berechnete Falldaten' : (str_starts_with($key, 'funeral_event.') ? 'Verknüpfter Trauerfeier-Termin' : (str_starts_with($key, 'service.') ? 'Leistungsposition' : (str_starts_with($key, 'order.') ? 'Auftrag / KVA' : (str_starts_with($key, 'recipient.') ? 'Empfänger der Abmeldung' : (str_starts_with($key, 'advance.') ? 'Rentenservice / Vorschussantrag' : (str_starts_with($key, 'source.') ? 'Workflow-Ausgangseintrag' : 'Berechnetes Feld')))))));
+			$source = str_starts_with($key, 'schedule.') ? 'Termin des Falls je Terminart' : (str_starts_with($key, 'case.') ? 'Fallstammdaten / berechnete Falldaten' : (str_starts_with($key, 'funeral_event.') ? 'Verknüpfter Trauerfeier-Termin' : (str_starts_with($key, 'service.') ? 'Leistungsposition' : (str_starts_with($key, 'order.') ? 'Auftrag / KVA' : (str_starts_with($key, 'recipient.') ? 'Empfänger der Abmeldung' : (str_starts_with($key, 'advance.') ? 'Rentenservice / Vorschussantrag' : (str_starts_with($key, 'source.') ? 'Workflow-Ausgangseintrag' : (str_starts_with($key, 'transport.') ? 'Transportauftrag des Termins' : 'Berechnetes Feld'))))))));
 			$name = $labels[$placeholder] ?? $special[$placeholder] ?? ucfirst(str_replace(['case.', 'order.', 'service.', '_', '.'], ['', '', '', ' ', ' – '], $key));
 			return ['placeholder' => $placeholder, 'name' => $name, 'source' => $source];
 		}, $placeholders);

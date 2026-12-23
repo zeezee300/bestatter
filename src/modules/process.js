@@ -98,6 +98,8 @@ export function createProcessModule(ctx) {
 		// 0.88.1: kurze Marke statt eines Warnabsatzes je Schritt; die ausführliche Meldung steht einmal zentral (Fallanlage, Startseite).
 		if (view.roleUnresolved && open) notes.push(`<small class="bp-role-fallback" title="Für die Rolle ist keine Nextcloud-Gruppe mit Mitgliedern eingerichtet – die Aufgabe liegt bei der Fallverantwortung.">Rolle ${esc(view.roleLabel || 'unbekannt')} unbesetzt → Fallverantwortung</small>`)
 		if (view.autoCompleted) notes.push(`<small class="bp-step-reason">Automatisch erledigt: ${esc(view.autoCompletedReason)}</small>`)
+		// 0.92.26: finale Ausgabe der Sterbefallanzeige – auch am noch offenen Einreichungsschritt sichtbar
+		if (view.finalDocument) notes.push(`<small class="bp-step-reason bp-final-document">✓ ${esc(view.finalDocument.label)} final erstellt am ${esc(formatRecordDate(view.finalDocument.date))}</small>`)
 		if (view.state === 'skipped' && view.skipReason) notes.push(`<small class="bp-step-reason">Entfällt: ${esc(view.skipReason)}</small>`)
 		if (open && view.completion && view.completion !== 'von Hand abhaken') notes.push(`<small class="bp-step-reason">Hakt sich selbst ab, wenn: ${esc(view.completion)}</small>`)
 		const actionButtons = open ? (view.actions || []).map((action) => {
@@ -257,7 +259,8 @@ export function createProcessModule(ctx) {
 		if (action.type === 'SCHEDULE' && (action.openForm || action.schedulePresetKey)) {
 			const label = action.schedulePresetKey ? schedulePresetName(action.schedulePresetKey) : ''
 			// 0.92.21: Bezeichnung „Überführung – Name“ und die für den Schritt zuständige Person (z. B. Fahrer) vorbelegen
-			const lastName = Number(state.currentCase?.id) === caseId ? String(state.currentCase?.lastName || state.currentCase?.masterData?.last_name || '').trim() : ''
+			const linkedCase = Number(state.currentCase?.id) === caseId ? state.currentCase : (state.cases || []).find((entry) => Number(entry.id) === Number(caseId))
+			const lastName = String(linkedCase?.lastName || linkedCase?.masterData?.last_name || '').trim()
 			const assignee = String(view?.assigneeUid || recordItem?.assigneeUid || '')
 			await ctx.showRecordForm('schedule', caseId, null, { title: label ? `${label}${lastName ? ` – ${lastName}` : ''}` : '', data: { ...(assignee ? { assigneeUids: [assignee] } : {}), ...(action.schedulePresetKey ? { schedulePresetKey: action.schedulePresetKey } : {}), link: { source: 'PROCESS', parentRecordId: recordId } } })
 			return

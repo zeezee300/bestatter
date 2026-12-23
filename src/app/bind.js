@@ -130,7 +130,12 @@ export function createBinder(context) {
 					await Promise.all([loadCaseSearch(true), context.loadOrderTypes()])
 				}
 				if (recordLabels[state.view]) await loadRecordType(state.view)
-				if (state.view === 'task') await loadRecordType('schedule').catch(() => {}) // 0.92.0: Ressourcen des Termins bei Aufgaben mit Terminbezug
+				// 0.93.1: Nach dem fallbezogenen Laden der Fallaufgaben wieder die fallübergreifende Aufgabenliste laden.
+				if (state.view === 'dashboard') await loadRecordType('task').catch(() => {})
+				if (state.view === 'task') {
+					await loadRecordType('schedule').catch(() => {}) // 0.92.0: Ressourcen des Termins bei Aufgaben mit Terminbezug
+					await context.loadTaskScheduleActions?.().catch(() => {}) // 0.92.27: Terminaktionen gebündelt je Fall
+				}
 				if (state.view === 'document') await loadAllCaseFiles()
 				if (state.view === 'inbox') await loadPaperlessInbox()
 				if (state.view === 'accounting') await loadAccounting().catch((error) => notifyError(error.message))
@@ -160,6 +165,10 @@ export function createBinder(context) {
 			globalThis.localStorage?.setItem('bestatter-assistant-case-id', String(state.assistantSidebar.caseId))
 			state.view = 'case-detail'
 			state.caseTab = sideOrderId ? 'side-orders' : 'overview'
+			// 0.93.1: Aufgaben des Falls für die Übersichtskachel laden; währenddessen zeigt die Kachel „wird geladen …“.
+			const tasksLoad = loadRecordType('task', Number(caseId)).catch(() => null)
+			render()
+			await tasksLoad
 			render()
 		})
 		root.querySelectorAll('tr[data-case-id]').forEach((row) => {
@@ -299,6 +308,10 @@ export function createBinder(context) {
 					await loadDocumentKinds().catch((error) => notifyError(error.message))
 					if (state.documentKinds?.canEdit) await context.paperlessTypes()
 				}
+				// 0.92.23: Erforderliche Unterlagen – Liste und Dokumentarten (für die Auswahl) laden
+				if (state.customizingTab === 'required-documents')
+					await Promise.all([context.loadRequiredDocumentsCatalog(), state.documentKinds ? null : loadDocumentKinds()])
+						.catch((error) => notifyError(error.message))
 				if (state.customizingTab === 'scheduling')
 					[state.schedulingAdmin, state.scheduling] = await Promise.all([api(`${schedulingUrl()}?all=1`), api(schedulingUrl())])
 				if (state.customizingTab === 'surcharges') state.surchargeRules = await api(`${apiBase}/customizing/surcharges`)
@@ -533,15 +546,22 @@ export function createBinder(context) {
 			status.textContent = `${files.length} Datei(en) werden hochgeladen …`
 			status.dataset.state = 'saving'
 			try {
+				const uploaded = []
 				for (const file of files)
-					await uploadCaseFile(
+					uploaded.push(await uploadCaseFile(
 						file,
 						document.getElementById('case-upload-folder').value,
 						document.getElementById('case-upload-type').value,
 						document.getElementById('case-upload-kind')?.value || '',
-					)
-				await Promise.all([loadCaseFiles(state.currentCase.id), loadRecordType('document', state.currentCase.id)])
+					))
+				const caseId = state.currentCase.id
+				// 0.92.23: Unterlagenliste und Ablauf (Schritt „je erforderliche Unterlage“) nach dem Eingang neu laden
+				const completeness = api(`${apiBase}/cases/${caseId}/completeness`, { feedback: false, loadingLabel: false }).then((result) => { state.caseCompleteness = result }).catch(() => null)
+				await Promise.all([loadCaseFiles(caseId), loadRecordType('document', caseId), loadRecordType('task', caseId).catch(() => null), loadProcess(caseId).catch(() => null), completeness])
 				render()
+				// 0.92.23: Angaben aus Ausweis, Urkunde oder Versichertenkarte lesen und mit den Stammdaten abgleichen (nur bei einer Datei)
+				const record = uploaded.length === 1 ? uploaded[0]?.record : null
+				if (record && context.readableDocument?.(record)) void context.openDocumentRead(Number(record.id), { auto: true })
 			} catch (error) {
 				status.textContent = error.message
 				status.dataset.state = 'error'

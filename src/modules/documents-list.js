@@ -11,6 +11,9 @@ export const DOCUMENT_GROUPS = [
 	['invoices', 'Rechnungen'],
 ]
 const DONE_STATES = ['done', 'skipped', 'autoskipped', 'deleted']
+/** 0.92.23: Dokumentarten, aus denen „Angaben aus Dokument lesen“ Stammdaten vorschlägt (wie DocumentDataExtractor::SUPPORTED_KINDS). */
+export const READABLE_KINDS = ['PERSONALAUSWEIS', 'GEBURTSURKUNDE', 'HEIRATSURKUNDE', 'LEBENSPARTNERSCHAFTSURKUNDE', 'STERBEURKUNDE_PARTNER', 'SCHEIDUNGSURTEIL', 'KRANKENVERSICHERTENKARTE']
+export const readableDocument = (item = {}) => Number(item.id) > 0 && READABLE_KINDS.includes(String(item.data?.documentKind || '').toUpperCase())
 
 /**
  * Erwartete und zu erstellende Dokumente aus den Ablaufschritten des Falls; eine Dokumentart bzw. Vorlage erscheint nur einmal
@@ -24,6 +27,8 @@ export function expectedDocuments(process = null, caseItem = {}, options = {}) {
 			const doc = step.expectedDocument
 			if (!doc || DONE_STATES.includes(step.state)) continue
 			const id = `${doc.kind}:${doc.key}`
+			// 0.92.23: Unterlagen der Liste „Unterlagen der Angehörigen“ erscheinen dort, nicht doppelt als erwartetes Dokument
+			if (doc.kind === 'RECEIVE' && options.checklistKinds?.has?.(String(doc.key).toUpperCase())) continue
 			const later = !['open', 'overdue'].includes(step.state)
 			const current = result.get(id)
 			if (current && (!current.later || later)) continue
@@ -153,6 +158,7 @@ export function compactDocumentRow(item, { group = 'created', apiBase = '', case
 	const placeholder = (label) => `<span class="bp-icon-action is-empty" aria-hidden="true" title="${esc(label)}"></span>`
 	const menu = [
 		item.status === 'SIGNATURE_REVIEW' && data.paperSignature && Number(item.id) > 0 ? `<button type="button" class="review-paper-contract" data-record-id="${Number(item.id)}">Unterschriften prüfen</button>` : '',
+		group === 'received' && readableDocument(item) ? `<button type="button" class="read-document-data" data-record-id="${Number(item.id)}">Angaben aus Dokument lesen</button>` : '',
 		editable && docxId ? `<button type="button" class="open-nextcloud-file" data-file-id="${docxId}">In Nextcloud bearbeiten</button>` : '',
 		pdfId ? `<button type="button" class="open-nextcloud-file" data-file-id="${pdfId}">PDF öffnen</button>` : '',
 		!pdfId && docxId && !editable ? `<button type="button" class="open-nextcloud-file" data-file-id="${docxId}">${data.readOnly ? 'Öffnen' : 'In Nextcloud öffnen'}</button>` : '',

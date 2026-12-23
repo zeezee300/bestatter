@@ -1,5 +1,6 @@
 import { DEFAULT_ORDER_TYPES } from './case-kinds.js'
 import { handbookMoreLink } from './handbook.js'
+import { matchListValue } from './value-match.js'
 
 /**
  * 0.92.13: Anlage-Dialog für Sterbefälle, Aufträge ohne Sterbefall und Vorsorgen.
@@ -27,10 +28,10 @@ export function createCaseCreateModule(ctx) {
 	const BUSY = ['UPLOADING', 'UPLOADED', 'OCR_QUEUED', 'OCR_PROCESSING']
 	const STATUS_LABELS = { UPLOADING: 'wird hochgeladen', UPLOADED: 'sicher gespeichert', OCR_QUEUED: 'an die Texterkennung übergeben', OCR_PROCESSING: 'Text wird erkannt', EXTRACTION_READY: 'Texterkennung abgeschlossen – Angaben bitte prüfen', REVIEW_REQUIRED: 'kein Text erkannt – das Dokument wird trotzdem abgelegt', MANUAL_REVIEW: 'manuelle Erfassung', OCR_FAILED: 'Texterkennung fehlgeschlagen – das Dokument wird trotzdem abgelegt' }
 	/** Angaben, die ein Auftrag ohne Sterbefall aus dem Dokument übernimmt (die übrigen gehören zu einem Sterbefall). */
-	const ORDER_CLIENT_FIELDS = ['order_client_relation', 'order_client_first_name', 'order_client_name', 'order_client_mobile', 'branch']
+	const ORDER_CLIENT_FIELDS = ['order_client_relation', 'order_client_first_name', 'order_client_name', 'order_client_mobile', 'order_client_salutation', 'order_client_street', 'order_client_postal_city', 'order_client_email', 'branch', 'case_note'] // 0.92.24: Anrede, Anschrift, E-Mail, Notizen
 	const ORDER_DECEASED_FIELDS = ['first_name', 'last_name', 'date_of_death', 'place_of_death', 'date_of_birth']
 	/** Vorsorge: Angaben zur vorsorgenden Person (dieselben Feldschlüssel wie im Sterbefall, ohne Sterbe- und Auftraggeberangaben). */
-	const PRECARE_FIELDS = ['salutation', 'title', 'first_name', 'last_name', 'birth_name', 'profession', 'date_of_birth', 'birth_place', 'birth_registry_office', 'last_residence', 'last_residence_postal_code', 'last_residence_city', 'civil_status', 'religion', 'spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'marriage_date', 'marriage_place', 'pension_insurance_number', 'cemetery_contact', 'funeral_type', 'branch']
+	const PRECARE_FIELDS = ['salutation', 'title', 'first_name', 'last_name', 'birth_name', 'profession', 'date_of_birth', 'birth_place', 'birth_registry_office', 'last_residence', 'last_residence_postal_code', 'last_residence_city', 'civil_status', 'religion', 'spouse_first_name', 'spouse_last_name', 'spouse_date_of_birth', 'spouse_birth_place', 'spouse_residence', 'marriage_date', 'marriage_place', 'pension_insurance_number', 'cemetery_contact', 'funeral_type', 'branch', 'gender', 'pension_institution', 'health_insurance', 'case_note', 'burial_variant_hint']
 	const KIND = { STERBEFALL: { label: 'Sterbefall', title: 'Neuen Sterbefall anlegen', plural: 'Sterbefälle', anchor: 'fallakte-neuen-sterbefall-anlegen' }, AUFTRAG: { label: 'Auftrag', title: 'Neuen Auftrag anlegen', plural: 'Aufträge', anchor: 'auftraege-vorsorgen-auftrag-ohne-sterbefall-anlegen' }, VORSORGE: { label: 'Vorsorge', title: 'Neue Vorsorge anlegen', plural: 'Vorsorgen', anchor: 'auftraege-vorsorgen-vorsorge-anlegen' } }
 	let dialog = null
 
@@ -46,6 +47,81 @@ export function createCaseCreateModule(ctx) {
 	function rootVariantFor(funeralType) {
 		const wanted = normalize(funeralType)
 		return wanted ? (variantTree().find((item) => [item.value, item.label].some((candidate) => normalize(candidate) === wanted))?.value || '') : ''
+	}
+	/** 0.92.24: Variante (mit Eltern) im Baum suchen. */
+	function findVariant(code, level = variantTree(), parents = []) {
+		for (const item of level) {
+			if (item.value === code) return { item, parents }
+			const found = findVariant(code, item.children || [], [...parents, item])
+			if (found) return found
+		}
+		return null
+	}
+	const variantLabel = (code) => findVariant(code)?.item?.label || code
+	const variantRoot = (code) => { const found = findVariant(code); return found ? (found.parents[0]?.value || found.item.value) : '' }
+	const variantScope = (code) => { const found = findVariant(code); return found ? String((found.parents[0] || found.item)?.metadata?.funeralScope || '') : '' }
+	/**
+	 * 0.92.24: „Beisetzung laut Notiz“ (FormTextExtractor::BURIAL_HINT_LABELS) einer Variante dieser Installation zuordnen – zuerst
+	 * über die mitgelieferten Schlüssel, sonst über die Bezeichnung. Ohne eindeutigen Treffer keine Zuordnung.
+	 */
+	function variantForHint(hint) {
+		const known = { URN_FAMILY: ['FIRE_URN_FAMILY'], URN_ANONYMOUS: ['FIRE_URN_ANONYMOUS'], TREE: ['TREE'], FOREST: ['FOREST'], SEA_BALTIC: ['SEA_BALTIC_FAMILY'], SEA_NORTH: ['SEA_NORTH_FAMILY'], SEA: ['SEA'], URN_HANDOVER: ['URN_HANDOVER'] }[hint] || []
+		const direct = known.find((code) => variantExists(code))
+		if (direct) return direct
+		const patterns = { URN_FAMILY: /urnen.*(famil|grab)|famil.*urne/i, URN_ANONYMOUS: /anonym/i, TREE: /baum|friedwald|ruheforst/i, FOREST: /wald/i, SEA_BALTIC: /ostsee/i, SEA_NORTH: /nordsee/i, SEA: /seebestattung/i, URN_HANDOVER: /urne an|übergabe/i }
+		const pattern = patterns[hint]
+		if (!pattern) return ''
+		const all = []
+		const walk = (level) => level.forEach((item) => { all.push(item); walk(item.children || []) })
+		walk(variantTree())
+		const hits = all.filter((item) => pattern.test(item.label || ''))
+		return hits.length === 1 ? hits[0].value : ''
+	}
+	/**
+	 * 0.92.24: Variante aus Bestattungsart, Vorlage und „Beisetzung laut Notiz“. Die Notiz verfeinert nur: Sie ersetzt eine Wurzel
+	 * (z. B. „Feuerbestattung“) durch eine passende Untervariante, nie eine genauere Wahl der Vorlage oder eine andere Bestattungsart.
+	 */
+	function refinedVariant(baseCode, hint, funeralType) {
+		const hinted = hint ? variantForHint(hint) : ''
+		if (!hinted) return baseCode || rootVariantFor(funeralType)
+		if (!baseCode) {
+			const root = rootVariantFor(funeralType)
+			if (!root) return hinted
+			return variantRoot(hinted) === root || (variantScope(root) && variantScope(root) === variantScope(hinted)) ? hinted : root
+		}
+		const baseIsRoot = variantRoot(baseCode) === baseCode
+		if (!baseIsRoot) return baseCode
+		return variantRoot(hinted) === baseCode ? hinted : baseCode
+	}
+	/**
+	 * 0.92.24: Anlagevorlage aus den erkannten Angaben vorschlagen, wenn noch keine gewählt ist: passende Bestattungsart,
+	 * Trauerfeier ja/nein, Art der Feier (Urne/Sarg) und Untervariante. Nur ein eindeutig bester Treffer wird vorausgewählt.
+	 */
+	function suggestTemplate(current) {
+		const select = current.form.elements.creationTemplate
+		if (!select || select.value || current.kind !== 'STERBEFALL') return
+		const value = (field) => String(current.suggestions.find((item) => item.field === field && current.accepted[item.field])?.value || '')
+		const root = rootVariantFor(value('funeral_type'))
+		if (!root) return
+		const ceremony = value('with_funeral_ceremony')
+		const kindOfCeremony = value('ceremony_kind')
+		const hinted = variantForHint(value('burial_variant_hint'))
+		if (!ceremony && !kindOfCeremony && !hinted) return // nur die Bestattungsart reicht nicht für eine Vorlage
+		const scored = templatesFor('STERBEFALL').filter((template) => template.burialVariantCode && variantRoot(template.burialVariantCode) === root).map((template) => {
+			let score = 1
+			if (ceremony && template.withCeremony !== '' && template.withCeremony !== undefined) score += template.withCeremony === ceremony ? 2 : -5
+			if (hinted && template.burialVariantCode === hinted) score += 2
+			const text = `${template.label} ${template.description || ''}`
+			if (kindOfCeremony === 'URN') score += /urne/i.test(text) ? 2 : (/sarg/i.test(text) ? -2 : 0)
+			if (kindOfCeremony === 'COFFIN') score += /sarg/i.test(text) ? 2 : (/urne/i.test(text) ? -2 : 0)
+			return { template, score }
+		}).filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score)
+		if (!scored.length || (scored[1] && scored[1].score === scored[0].score)) return
+		select.value = scored[0].template.key
+		const EventType = select.ownerDocument?.defaultView?.Event || globalThis.Event
+		select.dispatchEvent(new EventType('change'))
+		const summary = current.form.querySelector('[data-create-template-summary]')
+		if (summary) summary.insertAdjacentHTML('afterbegin', '<p class="bp-muted" data-create-template-suggested>Vorlage aus den Angaben des Dokuments vorgeschlagen – bitte prüfen.</p>')
 	}
 	function defaultBranch() {
 		const branches = (state.branches || []).filter((entry) => entry.active)
@@ -203,10 +279,21 @@ export function createCaseCreateModule(ctx) {
 		const target = current.form.querySelector('[data-create-document-state]')
 		if (target) target.innerHTML = html
 	}
+	/**
+	 * 0.92.22: Während die Texterkennung läuft, die Stufe des Servers zeigen („Paperless-ngx erkennt den Text“). Scheitert die
+	 * Übergabe (Stufe WAITING bzw. Fehlermeldung), Ursache und nächsten Versuch nennen – vorher stand dort nur
+	 * „an die Texterkennung übergeben“ mit Ladekreis, bis nach 15 Minuten aufgegeben wurde.
+	 */
 	function scanLine(scan) {
-		const label = STATUS_LABELS[scan.status] || scan.stageLabel || scan.status
-		const progress = BUSY.includes(scan.status) ? '<span class="bp-spinner" aria-hidden="true"></span>' : ''
-		return `<p class="bp-create-scan" data-state="${esc(scan.status)}">${progress}<b>${esc(scan.originalName || 'Dokument')}</b> · ${esc(label)}${scan.errorMessage && !BUSY.includes(scan.status) ? ` · ${esc(scan.errorMessage)}` : ''}</p>`
+		const busy = BUSY.includes(scan.status)
+		const waiting = busy && (scan.stage === 'WAITING' || Boolean(scan.errorMessage))
+		const label = (busy && scan.stageLabel) || STATUS_LABELS[scan.status] || scan.stageLabel || scan.status
+		const progress = busy && !waiting ? '<span class="bp-spinner" aria-hidden="true"></span>' : ''
+		const next = waiting && scan.nextAttemptAt ? new Date(scan.nextAttemptAt) : null
+		const nextText = next && !Number.isNaN(next.getTime()) ? ` Nächster Versuch gegen ${next.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.` : ''
+		const error = scan.errorMessage && (!busy || waiting) ? ` · ${esc(scan.errorMessage)}` : ''
+		const hint = waiting ? `<p class="bp-muted" data-create-scan-waiting>${esc(nextText.trim())}${nextText ? ' ' : ''}Sie können trotzdem anlegen – das Dokument wird in der Akte abgelegt, erkannte Angaben werden dann aber nicht mehr angeboten.</p>` : ''
+		return `<p class="bp-create-scan" data-state="${esc(scan.status)}"${waiting ? ' data-stage="WAITING"' : ''}>${progress}<b>${esc(scan.originalName || 'Dokument')}</b> · ${esc(label)}${error}</p>${hint}`
 	}
 
 	async function upload(current, file) {
@@ -251,19 +338,62 @@ export function createCaseCreateModule(ctx) {
 	}
 
 	function applyRecognized(current, suggestions) {
-		current.suggestions = relevantSuggestions(current, suggestions)
-		current.accepted = Object.fromEntries(current.suggestions.map((item) => [item.field, true]))
+		current.suggestions = orderSuggestions(relevantSuggestions(current, suggestions))
+		// 0.92.24: abgeleitete Vorschläge (Anrede aus dem Vornamen, preselect: false) sind nicht vorausgewählt
+		current.accepted = Object.fromEntries(current.suggestions.map((item) => [item.field, item.preselect !== false]))
 		renderSuggestions(current)
 		prefillFromSuggestions(current)
+		suggestTemplate(current)
 		if (!current.suggestions.length) documentState(current, `${scanLine(current.scan)}<p class="bp-muted">Im Dokument wurden keine passenden Angaben erkannt. Das Dokument wird trotzdem in der Akte abgelegt.</p>`)
 	}
 
 	const displayValue = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value).split('-').reverse().join('.') : String(value)
+	/** 0.92.24: Kennwerte der neuen Vorschläge lesbar zeigen (Trauerfeier, Rente, Beisetzung, Notiz). */
+	const BURIAL_HINTS = { URN_FAMILY: 'Urnenbeisetzung im Familien-/Urnengrab', URN_ANONYMOUS: 'anonyme Urnenbeisetzung', TREE: 'Baumbestattung', FOREST: 'Waldbestattung', SEA_BALTIC: 'Seebestattung Ostsee', SEA_NORTH: 'Seebestattung Nordsee', SEA: 'Seebestattung', URN_HANDOVER: 'Urne an Angehörige', EARTH_FAMILY: 'Erdbestattung im Familiengrab' }
+	/** 0.93.1: Auswahlwerte über die Werteliste dieser Installation lesbar zeigen; der gespeicherte Wert bleibt unverändert. */
+	const LIST_KEYS = { salutation: 'SALUTATION', order_client_salutation: 'SALUTATION', gender: 'GENDER', civil_status: 'CIVIL_STATUS', religion: 'RELIGION', order_client_relation: 'RELATIONSHIP_DECEASED' }
+	function listLabel(field, value) {
+		const listKey = ctx.listMap?.[field] || LIST_KEYS[field]
+		if (!listKey) return ''
+		const items = (state.customizing || []).find((list) => list.key === listKey)?.items || []
+		const matched = matchListValue(items, value)
+		if (!matched) return ''
+		const entry = items.find((item) => String(Array.isArray(item) ? item[0] : item.value) === String(matched))
+		if (!entry) return matched
+		return String(Array.isArray(entry) ? (entry[1] ?? entry[0]) : (entry.label ?? matched))
+	}
+	/** 0.93.1: Nur das aus der Anrede abgeleitete Geschlecht – auch alte Capture-Importe ohne derivedFrom. */
+	const genderFromSalutation = (item) => item?.field === 'gender' && (item.derivedFrom === 'salutation' || (item.origin === 'DERIVED' && /^Anrede\s*:/i.test(String(item.source ?? ''))))
+	/** 0.93.1: Geschlecht direkt nach „Anrede“ einsortieren; alles andere behält seine Reihenfolge. */
+	function orderSuggestions(suggestions) {
+		const linked = suggestions.filter(genderFromSalutation)
+		if (!linked.length) return suggestions
+		const remaining = suggestions.filter((item) => !genderFromSalutation(item))
+		const at = remaining.findIndex((item) => item.field === 'salutation')
+		if (at < 0) return suggestions
+		return [...remaining.slice(0, at + 1), ...linked, ...remaining.slice(at + 1)]
+	}
+	function suggestionText(item) {
+		const value = String(item.value ?? '')
+		if (item.field === 'burial_variant_hint') {
+			const code = variantForHint(value)
+			return `${BURIAL_HINTS[value] || value}${code ? ` → ${variantLabel(code)}` : ' (keine passende Variante in dieser Installation)'}`
+		}
+		let text
+		if (item.field === 'with_funeral_ceremony' || item.field === 'receives_pension') text = value === '1' ? 'ja' : value === '0' ? 'nein' : value
+		else if (item.field === 'ceremony_kind') text = value === 'URN' ? 'Urnentrauerfeier' : value === 'COFFIN' ? 'Trauerfeier am Sarg' : value
+		else if (item.field === 'funeral_type') text = variantLabel(rootVariantFor(value)) || value
+		else text = listLabel(item.field, value) || displayValue(value)
+		return genderFromSalutation(item) ? `${text} – aus der Anrede` : text
+	}
 	function renderSuggestions(current) {
+		current.suggestions = orderSuggestions(current.suggestions)
 		const target = current.form.querySelector('[data-create-suggestions]')
 		if (!target) return
 		if (!current.suggestions.length) { target.innerHTML = ''; return }
-		target.innerHTML = `<fieldset class="bp-create-suggestions"><legend>Erkannte Angaben – bitte mit dem Dokument vergleichen</legend>${current.suggestions.map((item, index) => `<label class="bp-inline-check"><input type="checkbox" data-create-suggestion="${index}" ${current.accepted[item.field] ? 'checked' : ''}> <span><b>${esc(item.label || item.field)}:</b> ${esc(displayValue(item.value))}${Number(item.confidence) < 0.6 ? ' <small class="bp-warning-text">(unsicher)</small>' : ''}</span></label>`).join('')}<p class="bp-muted">Angehakte Angaben werden übernommen; leere Felder oben sind bereits vorbelegt.</p></fieldset>`
+		const text = (item) => item.field === 'case_note' ? esc(String(item.value)).replaceAll('\n', '<br>') : esc(suggestionText(item))
+		const uncertain = (item) => Number(item.confidence) < 0.6 ? ` <small class="bp-warning-text">(unsicher${item.origin === 'FIRST_NAME' ? ' – aus dem Vornamen abgeleitet' : ''})</small>` : ''
+		target.innerHTML = `<fieldset class="bp-create-suggestions"><legend>Erkannte Angaben – bitte mit dem Dokument vergleichen</legend>${current.suggestions.map((item, index) => `<label class="bp-inline-check"><input type="checkbox" data-create-suggestion="${index}" ${current.accepted[item.field] ? 'checked' : ''}> <span><b>${esc(item.label || item.field)}:</b> ${text(item)}${uncertain(item)}</span></label>`).join('')}<p class="bp-muted">Angehakte Angaben werden übernommen; leere Felder oben sind bereits vorbelegt.${current.suggestions.some((item) => item.preselect === false) ? ' Abgeleitete Angaben (z. B. Geschlecht aus dem Vornamen) sind nicht angehakt.' : ''}</p></fieldset>`
 		target.querySelectorAll('[data-create-suggestion]').forEach((box) => box.addEventListener('change', () => { current.accepted[current.suggestions[Number(box.dataset.createSuggestion)].field] = box.checked }))
 	}
 
@@ -289,6 +419,9 @@ export function createCaseCreateModule(ctx) {
 		const trim = (value) => String(value || '').trim()
 		const accepted = Object.fromEntries(current.suggestions.filter((item) => current.accepted[item.field]).map((item) => [item.field, String(item.value)]))
 		const funeralType = accepted.funeral_type; delete accepted.funeral_type // Die Bestattungsart bestimmt ausschließlich der Variantenbaum.
+		// 0.92.24: Hilfsangaben, die keine Stammdaten sind (Variante/Vorlage, Fallnotiz)
+		const burialHint = accepted.burial_variant_hint; const caseNote = accepted.case_note
+		delete accepted.burial_variant_hint; delete accepted.ceremony_kind; delete accepted.case_note
 		const data = { responsible_employee: currentUser(), status: 'NEU', branch: String(values.branch || '') }
 		if (current.kind === 'STERBEFALL') {
 			Object.assign(data, { guardianship_status: 'NEIN', death_time_mode: 'EXAKT', last_residence_country: 'Deutschland', guardian_country: 'Deutschland', order_client_country: 'Deutschland', invoice_country: 'Deutschland' }, accepted)
@@ -312,13 +445,14 @@ export function createCaseCreateModule(ctx) {
 		}
 		const warnings = []
 		if (template?.burialVariantCode) {
-			if (variantExists(template.burialVariantCode)) data.burial_variant_code = template.burialVariantCode
+			if (variantExists(template.burialVariantCode)) data.burial_variant_code = refinedVariant(template.burialVariantCode, burialHint, funeralType)
 			else warnings.push(`Die Bestattungsvariante der Vorlage (${template.burialVariantCode}) gibt es in dieser Installation nicht; bitte in den Stammdaten wählen.`)
-		} else if (funeralType && ['STERBEFALL', 'VORSORGE'].includes(current.kind)) {
-			const code = rootVariantFor(funeralType); if (code) data.burial_variant_code = code
+		} else if ((funeralType || burialHint) && ['STERBEFALL', 'VORSORGE'].includes(current.kind)) {
+			const code = refinedVariant('', burialHint, funeralType); if (code) data.burial_variant_code = code
 		}
 		if (template && ['0', '1'].includes(String(template.withCeremony))) data.with_funeral_ceremony = String(template.withCeremony)
-		return { data, warnings, confirmedFields: Object.keys(accepted).concat(funeralType ? ['funeral_type'] : []) }
+		const confirmed = Object.keys(accepted).concat(funeralType ? ['funeral_type'] : [], burialHint ? ['burial_variant_hint'] : [], caseNote ? ['case_note'] : [])
+		return { data, warnings, confirmedFields: confirmed, caseNote: String(caseNote || '') }
 	}
 
 	function validate(current, values) {
@@ -346,7 +480,7 @@ export function createCaseCreateModule(ctx) {
 		if (missing.length) { errorBox.textContent = `Bitte ergänzen: ${missing.join(', ')}.`; errorBox.dataset.state = 'error'; return }
 		errorBox.textContent = ''
 		const template = selectedTemplate(current)
-		const { data, warnings, confirmedFields } = buildMasterData(current, values, template)
+		const { data, warnings, confirmedFields, caseNote } = buildMasterData(current, values, template)
 		const body = new URLSearchParams({ masterData: JSON.stringify(data), firstName: data.first_name, lastName: data.last_name, branch: data.branch, responsibleEmployee: data.responsible_employee, creationToken: current.token })
 		if (current.kind === 'AUFTRAG') { body.set('caseKind', 'AUFTRAG'); body.set('orderType', String(values.orderType || '')) }
 		if (current.kind === 'VORSORGE') body.set('caseKind', 'VORSORGE')
@@ -364,8 +498,16 @@ export function createCaseCreateModule(ctx) {
 				summary.lines.push(`Dokument „${current.scan.originalName || 'Dokument'}“ unter „Dokumente“ abgelegt${accepted ? `, ${accepted} erkannte ${accepted === 1 ? 'Angabe' : 'Angaben'} übernommen` : ''}.`)
 			} catch (error) { summary.warnings.push(`Das Dokument konnte nicht in der Akte abgelegt werden (${error.message}). Bitte unter „Dokumente“ hochladen.`) }
 		}
+		// 0.92.24: Notizen des Bogens als Fallnotiz (Kategorie „Gesprächsnotiz“)
+		if (caseNote) {
+			try {
+				await api(`${apiBase()}/cases/${Number(created.id)}/notes`, { method: 'POST', feedback: false, loadingLabel: 'Notizen werden übernommen …', body: new URLSearchParams({ text: `Aus dem Erfassungsbogen:\n${caseNote}`, category: 'Gesprächsnotiz' }) })
+				summary.lines.push('Notizen aus dem Dokument als Fallnotiz (Gesprächsnotiz) abgelegt.')
+			} catch (error) { summary.warnings.push(`Die Notizen konnten nicht als Fallnotiz abgelegt werden (${error.message}).`) }
+		}
+		if (data.burial_variant_code && !template) summary.lines.push(`Bestattungsart „${variantLabel(data.burial_variant_code)}“ aus dem Dokument gesetzt.`)
 		if (template) {
-			const set = [data.burial_variant_code ? `${current.kind === 'VORSORGE' ? 'Bestattungswunsch' : 'Bestattungsart'} „${template.burialVariantLabel || data.burial_variant_code}“` : '', data.with_funeral_ceremony === '1' ? 'mit Trauerfeier' : (data.with_funeral_ceremony === '0' ? 'ohne Trauerfeier' : '')].filter(Boolean).join(', ')
+			const set = [data.burial_variant_code ? `${current.kind === 'VORSORGE' ? 'Bestattungswunsch' : 'Bestattungsart'} „${data.burial_variant_code === template.burialVariantCode ? (template.burialVariantLabel || data.burial_variant_code) : variantLabel(data.burial_variant_code)}“` : '', data.with_funeral_ceremony === '1' ? 'mit Trauerfeier' : (data.with_funeral_ceremony === '0' ? 'ohne Trauerfeier' : '')].filter(Boolean).join(', ')
 			let services = ''
 			if ((template.articles || []).length || template.typicalCosts) {
 				try {
@@ -379,12 +521,14 @@ export function createCaseCreateModule(ctx) {
 		close(false)
 		state.creationSummary = summary
 		state.cases = [created, ...(state.cases || []).filter((item) => Number(item.id) !== Number(created.id))]
+		let taskCount = 0
 		try {
 			if (ctx.openCaseById) await ctx.openCaseById(created.id)
+			if (ctx.caseGuidance?.afterCaseCreated) taskCount = Number(await ctx.caseGuidance.afterCaseCreated()) || 0
 			state.caseTab = 'master'
 			ctx.render()
 		} catch (error) { notifyError(error.message) }
-		notifySuccess(`${KIND[current.kind].label} ${created.caseNumber || ''} wurde angelegt – bitte die Stammdaten ergänzen.`)
+		if (!taskCount) notifySuccess(`${KIND[current.kind].label} ${created.caseNumber || ''} wurde angelegt – bitte die Stammdaten ergänzen.`)
 		if (summary.warnings.length) notifyWarning(summary.warnings.join(' '))
 	}
 
@@ -403,5 +547,5 @@ export function createCaseCreateModule(ctx) {
 		event.target.closest('.bp-create-summary')?.remove()
 	})
 
-	return { open, close, summaryBanner, templateSummary, buildMasterData: (kind, suggestions, accepted, values, template) => buildMasterData({ kind, suggestions, accepted }, values, template) }
+	return { open, close, summaryBanner, templateSummary, buildMasterData: (kind, suggestions, accepted, values, template) => buildMasterData({ kind, suggestions, accepted }, values, template), variantForHint, refinedVariant }
 }

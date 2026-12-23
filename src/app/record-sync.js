@@ -5,9 +5,18 @@ export function createRecordSync(context) {
 	const recordsLoadedAt = {}
 	async function loadRecordType(type, caseId = 0) {
 		const { api, recordUrl, state } = context // 0.92.10: recordsLoadedAt – die Hintergrund-Synchronisation lädt eine gerade geladene Liste ohne Änderungen nicht erneut
-		const since = !caseId && ['task', 'schedule'].includes(type) && !state.recordHistory[type] ? recordSinceDate() : '' // 0.92.10: ältere abgeschlossene Einträge erst auf Knopfdruck
-		state.records[type] = await api(`${recordUrl(type)}${caseId ? `?caseId=${caseId}` : since ? `?since=${since}` : ''}`)
-		recordsLoadedAt[`${type}:${Number(caseId) || 0}`] = Date.now()
+		const normalizedCaseId = Number(caseId) || 0
+		// 0.93.1: Ladezustand je Liste und Fall – die Übersichtskarte „Aufgaben“ zeigt „wird geladen …“ statt „0 offen“.
+		state.recordsLoading = state.recordsLoading || {}
+		const loading = { caseId: normalizedCaseId, loading: true }
+		state.recordsLoading[type] = loading
+		try {
+			const since = !normalizedCaseId && ['task', 'schedule'].includes(type) && !state.recordHistory[type] ? recordSinceDate() : '' // 0.92.10: ältere abgeschlossene Einträge erst auf Knopfdruck
+			state.records[type] = await api(`${recordUrl(type)}${normalizedCaseId ? `?caseId=${normalizedCaseId}` : since ? `?since=${since}` : ''}`)
+			recordsLoadedAt[`${type}:${normalizedCaseId}`] = Date.now()
+		} finally {
+			if (state.recordsLoading[type] === loading) delete state.recordsLoading[type]
+		}
 	}
 	async function loadSideOrders(caseId = 0) {
 		const { api, sideOrdersUrl, state } = context
@@ -34,6 +43,7 @@ export function createRecordSync(context) {
 			notifyError(error.message)
 		}
 		await loadRecordType(type, state.view === 'case-detail' ? state.currentCase.id : 0)
+		if (state.view === 'task') await context.loadTaskScheduleActions?.().catch(() => {}) // 0.92.27
 		render()
 	}
 	let backgroundSyncInFlight = false
@@ -57,6 +67,7 @@ export function createRecordSync(context) {
 			const freshlyLoaded = ['task', 'schedule'].every((type) => Date.now() - (recordsLoadedAt[`${type}:${activeCaseId}`] || 0) < 45000)
 			if (!groupwareSyncChanged(results) && freshlyLoaded) return
 			await Promise.all([loadRecordType('task', activeCaseId), loadRecordType('schedule', activeCaseId)])
+			if (state.view === 'task') await context.loadTaskScheduleActions?.().catch(() => {}) // 0.92.27: gebündelt je Fall
 			state.personalDay = await api(`${apiBase}/dashboard/personal-day`, { feedback: false })
 			// Eine während der Synchronisation begonnene Eingabe darf nicht durch
 			// den abschließenden Neuaufbau der Ansicht verloren gehen.

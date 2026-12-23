@@ -232,6 +232,22 @@
     "key": "identity_document_issuer"
   },
   {
+    "label": "Rentenversicherungsnummer",
+    "key": "social_security_number"
+  },
+  {
+    "label": "Rentenversicherungsträger",
+    "key": "pension_institution"
+  },
+  {
+    "label": "Krankenkasse",
+    "key": "health_insurance"
+  },
+  {
+    "label": "Versichertennummer (Krankenkasse)",
+    "key": "health_insurance_number"
+  },
+  {
     "label": "Ausweisnummer",
     "key": "identity_document_number"
   },
@@ -309,7 +325,9 @@
   },
   {
     "label": "Religionsangabe",
-    "key": "religion_disclosure"
+    "key": "religion_disclosure",
+    "deprecated": true,
+    "deprecated_note": "Seit 0.92.25 aus der Stammdatenmaske entfernt; vorhandene Daten und der Verlauf bleiben erhalten. Religion bleibt für Trauerfeier und Seelsorge."
   },
   {
     "label": "Verantwortlicher Mitarbeiter",
@@ -338,6 +356,10 @@
   {
     "label": "Überführungsstatus",
     "key": "transfer_status"
+  },
+  {
+    "label": "Wunsch zur Abholung (laut Erfassung)",
+    "key": "transfer_pickup_wish"
   },
   {
     "label": "Überführung nach",

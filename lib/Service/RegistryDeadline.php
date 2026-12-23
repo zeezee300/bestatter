@@ -52,6 +52,36 @@ final class RegistryDeadline {
 		return !in_array($day->format('Y-m-d'), self::holidays((int)$day->format('Y'), $federalState), true);
 	}
 
+	/**
+	 * 0.93.1: Nächster Werktag ab $date (einschließlich). Für Deutschland gelten dieselben gesetzlichen Feiertage
+	 * wie für die Frist (Bundesland der Niederlassung), für andere Länder liegen keine Feiertagsdaten vor – dort
+	 * zählt nur der Wochenendausschluss. Liefert '' bei ungültigem Datum.
+	 */
+	public static function nextWorkingDay(string|\DateTimeInterface $date, string $countryCode = 'DE', string $federalState = ''): string {
+		if ($date instanceof \DateTimeInterface) {
+			$date = $date->format('Y-m-d');
+		}
+		$countryCode = strtoupper(trim($countryCode)) ?: 'DE';
+		$date = substr(trim($date), 0, 10);
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+			return '';
+		}
+		$day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, new \DateTimeZone('UTC'));
+		if (!$day instanceof \DateTimeImmutable || $day->format('Y-m-d') !== $date) {
+			return '';
+		}
+		$federalState = strtoupper(trim($federalState));
+		$guard = 0;
+		while ($guard++ < 3660) {
+			$working = $countryCode === 'DE' ? self::isWorkingDay($day, $federalState) : (int)$day->format('N') < 6;
+			if ($working) {
+				return $day->format('Y-m-d');
+			}
+			$day = $day->modify('+1 day');
+		}
+		return $day->format('Y-m-d');
+	}
+
 	/** @return list<string> gesetzliche Feiertage (JJJJ-MM-TT) */
 	public static function holidays(int $year, string $federalState = ''): array {
 		$easter = self::easterSunday($year);

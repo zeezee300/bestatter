@@ -12,6 +12,7 @@ use OCA\Bestatter\Service\ProcessService;
 use OCA\Bestatter\Service\RecordService;
 use OCA\Bestatter\Service\SchedulingService;
 use OCA\Bestatter\Service\TeamService;
+use OCA\Bestatter\Service\TransportOrderService;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\IRequest;
@@ -28,6 +29,7 @@ class RecordApiController extends ApiController {
 		private TeamService $teamService,
 		private SchedulingService $scheduling,
 		private ProcessService $process,
+		private ?TransportOrderService $transport = null,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -63,6 +65,7 @@ class RecordApiController extends ApiController {
 		if ($type === 'schedule') {
 			$this->scheduling->log($item, 'CREATED', (string)($item['data']['changeReason'] ?? ''));
 			$item['history'] = $this->scheduling->history((int)$item['id']);
+			$item['transferChanges'] = $this->transport?->afterScheduleSaved($item) ?? []; // 0.92.24
 		}
 		if (in_array($type, ['task', 'schedule'], true) && (int)($item['caseId'] ?? 0) > 0) {
 			$item['process'] = $this->process->reconcileQuietly((int)$item['caseId']);
@@ -92,11 +95,21 @@ class RecordApiController extends ApiController {
 			$this->scheduling->log($updated, $status === 'ABGESAGT' ? 'CANCELLED' : ($status === 'ERLEDIGT' ? 'COMPLETED' : 'UPDATED'), (string)($updated['data']['changeReason'] ?? ''), $previous);
 			$updated['history'] = $this->scheduling->history($id);
 			$updated['reactivatedActions'] = $this->actions->invalidateScheduleDependents($previous, $updated);
+			$updated['transferChanges'] = $this->transport?->afterScheduleSaved($updated) ?? []; // 0.92.24
 		}
 		if (in_array($updated['type'], ['task', 'schedule'], true) && (int)($updated['caseId'] ?? 0) > 0) {
 			$updated['process'] = $this->process->reconcileQuietly((int)$updated['caseId']);
 		}
 		return new DataResponse($updated);
+	}
+
+	/** 0.92.24: Transportauftrag (PDF) zum Termin erzeugen und in der Fallakte ablegen. */
+	#[NoAdminRequired]
+	public function generateTransportOrder(int $id): DataResponse {
+		if ($this->transport === null) {
+			throw new \RuntimeException('Der Transportauftrag ist in dieser Installation nicht verfügbar.');
+		}
+		return new DataResponse($this->transport->generate($id), 201);
 	}
 
 	#[NoAdminRequired]

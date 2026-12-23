@@ -199,7 +199,28 @@ class AssistantService {
 				$formSuggestion['origin'] = 'FORM_LABEL';
 			}
 			unset($formSuggestion);
+			// 0.92.24: Ableitungen ohne eigenes Etikett (Anrede aus Beziehung bzw. – unsicher, nicht vorausgewählt – aus dem Vornamen)
+			foreach (FormTextExtractor::derived($suggestions) as $derived) {
+				$suggestions[] = $derived;
+			}
 			$this->applyApprovedRules($text, $suggestions);
+			// 0.93.1: Das aus der Anrede abgeleitete Geschlecht steht direkt hinter „Anrede“ (nicht am Listenende).
+			$derivedGender = [];
+			foreach ($suggestions as $index => $suggestion) {
+				if ($suggestion['field'] === 'gender' && ($suggestion['derivedFrom'] ?? '') === 'salutation') {
+					$derivedGender[] = $suggestion;
+					unset($suggestions[$index]);
+				}
+			}
+			if ($derivedGender !== []) {
+				$suggestions = array_values($suggestions);
+				$salutationIndex = array_search('salutation', array_column($suggestions, 'field'), true);
+				if ($salutationIndex === false) {
+					array_push($suggestions, ...$derivedGender);
+				} else {
+					array_splice($suggestions, $salutationIndex + 1, 0, $derivedGender);
+				}
+			}
 			return $this->result($context, $text, $suggestions);
 		}
 		$original = $text;

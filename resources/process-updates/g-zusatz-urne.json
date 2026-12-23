@@ -1,0 +1,81 @@
+{
+  "template": "ZUSATZ_URNE",
+  "changes": [
+    {
+      "op": "update",
+      "stepKey": "URNE_BEREITSTELLEN",
+      "ifUnchanged": "261fd1a661e24434694855804eb96fd0b45d7526189453221637639d40859a34",
+      "step": {
+        "key": "URNE_BEREITSTELLEN",
+        "phase": 4,
+        "title": "Urne für Beisetzung bzw. Übergabe bereitstellen",
+        "description": "",
+        "sortOrder": 30,
+        "active": true,
+        "trigger": {
+          "type": "SCHEDULE_CONFIRMED",
+          "presetKeys": [
+            "BEISETZUNG"
+          ],
+          "stepKey": "",
+          "once": false,
+          "templateKey": "",
+          "field": "",
+          "value": "",
+          "status": "",
+          "dateRef": "",
+          "days": 0,
+          "leadDays": 0,
+          "label": "",
+          "documentKind": ""
+        },
+        "applies": {
+          "scope": "CREMATION",
+          "ceremony": "ANY",
+          "pension": "ANY",
+          "deposit": "ANY",
+          "label": "",
+          "labelValue": ""
+        },
+        "complete": {
+          "type": "NONE",
+          "templateKey": "",
+          "presetKey": "",
+          "field": "",
+          "value": "",
+          "status": "",
+          "label": "",
+          "documentKind": ""
+        },
+        "actions": [
+          {
+            "key": "TERMIN_URNENTRANSPORT",
+            "type": "SCHEDULE",
+            "label": "Termin „Urnentransport“ anlegen",
+            "title": "",
+            "description": "",
+            "dueOffsetDays": 0,
+            "priority": "NORMAL",
+            "templateKey": "",
+            "templateKeys": [],
+            "sourceStatusAfter": "",
+            "caseStatusAfter": "",
+            "recipientCategory": "",
+            "schedulePresetKey": "URNENTRANSPORT",
+            "openForm": true,
+            "view": "",
+            "labelKey": "",
+            "labelValue": "",
+            "labelMode": "",
+            "repeatable": false
+          }
+        ],
+        "dueOffsetDays": -1,
+        "dueReference": "TRIGGER",
+        "role": "BESTATTER",
+        "priority": "NORMAL",
+        "required": false
+      }
+    }
+  ]
+}

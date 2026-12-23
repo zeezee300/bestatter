@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\Bestatter\Service;
 
+use OCP\IDBConnection;
+
 class DeregistrationService {
 	/**
 	 * Befund (Review 2026-09-22, Kundenmeldung zum Prozess "Abmeldungen"): Die Anlagenauswahl
@@ -36,6 +38,7 @@ class DeregistrationService {
 		private ConfigurationService $configuration,
 		private ContactService $contacts,
 		private GroupwareService $groupware,
+		private ?IDBConnection $db = null,
 	) {
 	}
 
@@ -203,9 +206,24 @@ class DeregistrationService {
 		$updated = $this->records->update($id, $record['title'], (string)$record['date'], $target, json_encode($data, JSON_THROW_ON_ERROR), (int)$record['caseId']);
 		$this->records->create('activity', 'Abmeldung: ' . $record['title'], date('c'), $target, json_encode(['deregistrationId' => $id, 'from' => $current, 'to' => $target], JSON_THROW_ON_ERROR), (int)$record['caseId']);
 		if ($target === 'VERSENDET') {
+			// 0.92.26: Versand der Standesamt-Abmeldung meldet die Anzeige als angezeigt, solange der Status leer oder offen ist.
+			if (strtoupper((string)($data['templateKey'] ?? '')) === 'STANDESAMT') {
+				$this->markRegistrySent((int)$record['caseId']);
+			}
 			$this->createFollowUp($updated);
 		}
 		return $updated;
+	}
+
+	private function markRegistrySent(int $caseId): void {
+		$case = $this->cases->getCase($caseId);
+		$master = is_array($case['masterData'] ?? null) ? $case['masterData'] : [];
+		$status = strtoupper(trim((string)($master['registry_status'] ?? '')));
+		if (!in_array($status, ['', 'OFFEN'], true)) {
+			return;
+		}
+		$master['registry_status'] = 'ANGEZEIGT';
+		$this->cases->updateMasterData($caseId, $master);
 	}
 
 	/**
@@ -233,13 +251,52 @@ class DeregistrationService {
 		if ($days <= 0) {
 			return;
 		}
+		// 0.93.1: Behandelt ein aktiver Ablaufschritt „Abmeldung versendet“ diese Vorlage (oder jede Abmeldung),
+		// ist der Ablaufschritt die einzige Quelle für die Rückmeldung. Der Abgleich der Controller legt ihn an.
+		if ($this->hasProcessFeedbackStep((string)($record['data']['templateKey'] ?? ''))) {
+			return;
+		}
 		foreach ($this->records->list('task', (int)$record['caseId']) as $task) {
 			if ((int)($task['data']['deregistrationId'] ?? 0) === (int)$record['id']) {
 				return;
 			}
 		}
-		$due = (new \DateTimeImmutable('today'))->modify('+' . $days . ' days')->format('Y-m-d\T09:00');
+		$today = LocalTime::today('Y-m-d');
+		$countryCode = 'DE';
+		$federalState = '';
+		try {
+			$case = $this->cases->getCase((int)$record['caseId']);
+			$branchKey = trim((string)($case['masterData']['branch'] ?? $case['branch'] ?? ''));
+			$branch = $this->branch($branchKey);
+			$countryCode = strtoupper(trim((string)($branch['countryCode'] ?? ''))) ?: 'DE';
+			$federalState = (string)($branch['federalState'] ?? '');
+		} catch (\Throwable) {
+			// Ohne Fall-/Niederlassungsdaten gilt die bundesweite Frist.
+		}
+		[$due] = ProcessRules::dueDate($today, $days, $today, $countryCode, $federalState);
 		$this->groupware->createTask('Rückmeldung prüfen: ' . $record['title'], $due, 'OFFEN', json_encode(['deregistrationId' => $record['id'], 'priority' => 'NORMAL'], JSON_THROW_ON_ERROR), (int)$record['caseId']);
+	}
+
+	/**
+	 * 0.93.1: Gibt es eine aktive, nicht archivierte Ablaufschritt-Definition mit Auslöser „Abmeldung versendet“,
+	 * deren Vorlagenbindung leer ist oder zur Abmeldevorlage passt? Dann übernimmt der Ablauf die Wiedervorlage.
+	 * 0.93.2: Ebenso, wenn ein Schritt auf das Erledigen („Schritt erledigt“) eines Schritts folgt, der selbst mit
+	 * „Abmeldung versendet“ für diese Vorlage erledigt wird (Standardablauf: STANDESAMT → STERBEURKUNDEN).
+	 */
+	private function hasProcessFeedbackStep(string $templateKey): bool {
+		if ($this->db === null) {
+			return false;
+		}
+		try {
+			$query = $this->db->getQueryBuilder();
+			$rows = $query->select('s.active', 's.archived', 's.trigger_json', 's.complete_json', 's.step_key', 's.template_id')->selectAlias('t.active', 'template_active')
+				->from('bestatter_process_steps', 's')
+				->innerJoin('s', 'bestatter_process_templates', 't', $query->expr()->eq('t.id', 's.template_id'))
+				->executeQuery()->fetchAllAssociative();
+		} catch (\Throwable) {
+			return false;
+		}
+		return ProcessRules::coversDeregistrationFeedback($rows, $templateKey);
 	}
 
 	private function template(string $key): array {

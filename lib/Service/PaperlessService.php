@@ -467,7 +467,19 @@ class PaperlessService {
 			}
 			$fields[] = ['name' => 'title','contents' => (string)$external['title']];
 			$fields[] = ['name' => 'document','contents' => $file->getContent(),'filename' => $file->getName()];
-			$response = $this->request('POST', '/api/documents/post_document/', ['multipart' => $fields]);
+			try {
+				$response = $this->request('POST', '/api/documents/post_document/', ['multipart' => $fields]);
+			} catch (\RuntimeException $error) {
+				// 0.92.22: Lehnt Paperless einen Erfassungsbogen endgültig ab (z. B. unbekannte Schlagwort-ID, fehlendes Recht),
+				// sofort sichtbar machen statt fünf Wiederholungen über eine Stunde. Der Bogen bleibt in Nextcloud gespeichert.
+				if ($capture && self::permanentHttpError((int)$error->getCode())) {
+					$message = 'Paperless hat den Bogen nicht angenommen: ' . rtrim($this->safeError($error), '. ') . '. Der Bogen bleibt gespeichert und wird beim Anlegen in der Akte abgelegt.';
+					$this->updateExternal($externalId, ['sync_status' => 'FAILED','sync_error' => $message]);
+					$this->updateCapture((int)$external['recordId'], 'OCR_FAILED', null, [], $message);
+					return true;
+				}
+				throw $error;
+			}
 			$decoded = json_decode((string)$response->getBody(), true);
 			$taskId = is_string($decoded)?$decoded:(string)($decoded['task_id'] ?? $decoded['id'] ?? trim((string)$response->getBody(), '" \r\n'));
 			if ($taskId === '') {
@@ -483,19 +495,22 @@ class PaperlessService {
 				throw new \RuntimeException('Die Paperless-Verarbeitungs-ID fehlt.');
 			}
 			$data = $this->requestJson('GET', '/api/tasks/?task_id=' . rawurlencode($taskId));
-			$task = ($data['results'][0] ?? $data[0] ?? null);
-			if (!is_array($task)) {
+			// 0.92.22: Neuere Paperless-Versionen antworten ohne Versionsangabe im Format v10 (related_document_ids,
+			// result_data, Status klein, paginiert); bis 0.92.21 wurde nur das alte Format gelesen und auf ewig gewartet.
+			$outcome = self::taskOutcome($data, $taskId);
+			if (!$outcome['found']) {
 				return false;
-			} $status = strtoupper((string)($task['status'] ?? ''));
+			}
+			$status = $outcome['status'];
 			$capture = $external['recordType'] === 'CASE_CAPTURE_FORM';
 			if ($capture) {
 				$this->rememberTaskStatus($externalId, $status);
 			}
-			if (in_array($status, ['FAILURE','FAILED'], true)) {
-				$message = trim((string)($task['result'] ?? ''));
+			if (in_array($status, ['FAILURE','FAILED','REVOKED'], true)) {
+				$message = $outcome['message'];
 				// 0.79.0: Paperless lehnt einen bereits vorhandenen Scan als Duplikat ab – dann den vorhandenen Text verwenden.
-				if ($capture && preg_match('/duplicate|duplikat/i', $message) && preg_match('/#(\d+)/', $message, $duplicate)) {
-					return $this->captureFromDocument($external, $duplicate[1], true);
+				if ($capture && $outcome['duplicateOf'] !== '') {
+					return $this->captureFromDocument($external, $outcome['duplicateOf'], true);
 				}
 				if ($capture) {
 					// Endgültige Ablehnung (z. B. beschädigte Datei): sofort sichtbar machen statt fünf Wiederholungen über eine Stunde.
@@ -506,7 +521,7 @@ class PaperlessService {
 				}
 				throw new \RuntimeException('Paperless konnte das Dokument nicht verarbeiten' . ($message !== ''?': ' . mb_substr($message, 0, 300):'.'));
 			}
-			$documentId = (string)($task['related_document'] ?? $task['document_id'] ?? '');
+			$documentId = $outcome['documentId'];
 			if (!in_array($status, ['SUCCESS','COMPLETED'], true) || $documentId === '') {
 				return false;
 			}
@@ -535,17 +550,146 @@ class PaperlessService {
 			$response = $this->clients->newClient()->{strtolower($method)}($settings['baseUrl'] . $path, $options);
 		} catch (\Throwable $error) {
 			$status = (int)$error->getCode();
+			$body = '';
+			$hasResponse = false;
 			if (method_exists($error, 'getResponse')) {
 				$errorResponse = $error->getResponse();
 				if (is_object($errorResponse) && method_exists($errorResponse, 'getStatusCode')) {
 					$status = (int)$errorResponse->getStatusCode();
+					$hasResponse = true;
+					try {
+						$body = method_exists($errorResponse, 'getBody') ? mb_substr((string)$errorResponse->getBody(), 0, 4000) : '';
+					} catch (\Throwable) {
+						$body = '';
+					}
 				}
-			}throw new \RuntimeException('Paperless-Netzwerkfehler.', $status, $error);
+			}
+			// 0.92.22: Antwortet Paperless mit einem HTTP-Fehler, Statuscode und Begründung nennen (vorher immer
+			// „Paperless-Netzwerkfehler.“ – z. B. eine unbekannte Schlagwort-ID war so nicht zu erkennen).
+			if ($hasResponse && $status >= 400 && $status <= 599) {
+				throw new \RuntimeException(self::httpErrorMessage($status, $body), $status, $error);
+			}
+			$detail = trim((string)(preg_replace('/\s+/u', ' ', $error->getMessage()) ?? ''));
+			throw new \RuntimeException('Paperless-Netzwerkfehler' . ($detail !== '' ? ': ' . rtrim(mb_substr($detail, 0, 200), '. ') . '.' : '.'), $status, $error);
 		}
 		$status = (int)$response->getStatusCode();
 		if ($status < 200 || $status >= 300) {
-			throw new \RuntimeException('Paperless-HTTP-Fehler.', $status);
+			$body = '';
+			try {
+				$body = mb_substr((string)$response->getBody(), 0, 4000);
+			} catch (\Throwable) {
+			}
+			throw new \RuntimeException(self::httpErrorMessage($status, $body), $status);
 		}return $response;
+	}
+
+	/**
+	 * 0.92.22 – Task-Antwort von Paperless auswerten, im alten Format (API-Version < 10: related_document, result,
+	 * Liste ohne Seiten) und im neuen (v10: related_document_ids, result_data, Status klein, paginiert). Rein, ohne Nextcloud
+	 * prüfbar (tests/paperless-tasks-09222-fixture.php).
+	 * @return array{found:bool,status:string,documentId:string,message:string,duplicateOf:string}
+	 */
+	public static function taskOutcome(mixed $data, string $taskId = ''): array {
+		$none = ['found' => false, 'status' => '', 'documentId' => '', 'message' => '', 'duplicateOf' => ''];
+		if (!is_array($data)) {
+			return $none;
+		}
+		$list = isset($data['results']) && is_array($data['results']) ? $data['results'] : (array_is_list($data) ? $data : [$data]);
+		$tasks = array_values(array_filter($list, static fn ($entry): bool => is_array($entry) && (isset($entry['status']) || isset($entry['task_id']))));
+		if ($tasks === []) {
+			return $none;
+		}
+		$task = $tasks[0];
+		if ($taskId !== '') {
+			foreach ($tasks as $candidate) {
+				if ((string)($candidate['task_id'] ?? '') === $taskId) {
+					$task = $candidate;
+					break;
+				}
+			}
+		}
+		$resultData = is_array($task['result_data'] ?? null) ? $task['result_data'] : [];
+		$scalar = static fn (mixed $value): string => is_scalar($value) ? trim((string)$value) : '';
+		$documentId = $scalar($task['related_document'] ?? null);
+		if ($documentId === '' && is_array($task['related_document_ids'] ?? null) && $task['related_document_ids'] !== []) {
+			$documentId = $scalar(array_values($task['related_document_ids'])[0]);
+		}
+		if ($documentId === '') {
+			$documentId = $scalar($resultData['document_id'] ?? $task['document_id'] ?? null);
+		}
+		if (!preg_match('/^\d+$/', $documentId)) {
+			$documentId = '';
+		}
+		$message = $scalar($task['result'] ?? null);
+		if ($message === '' && $resultData !== []) {
+			$message = implode(' ', array_filter([$scalar($resultData['reason'] ?? null), $scalar($resultData['error_message'] ?? null), $scalar($resultData['message'] ?? null)]));
+		}
+		$duplicate = $resultData['duplicate_of'] ?? null;
+		if (is_array($duplicate)) {
+			$duplicate = $duplicate['id'] ?? (array_is_list($duplicate) && $duplicate !== [] ? (is_array($duplicate[0]) ? ($duplicate[0]['id'] ?? null) : $duplicate[0]) : null);
+		}
+		$duplicateOf = $scalar($duplicate);
+		if ($duplicateOf === '' && is_array($task['duplicate_documents'] ?? null) && $task['duplicate_documents'] !== []) {
+			$first = array_values($task['duplicate_documents'])[0];
+			$duplicateOf = $scalar(is_array($first) ? ($first['id'] ?? null) : $first);
+		}
+		if ($duplicateOf === '' && preg_match('/duplicate|duplikat/i', $message) && preg_match('/#(\d+)/', $message, $match)) {
+			$duplicateOf = $match[1];
+		}
+		if (!preg_match('/^\d+$/', $duplicateOf)) {
+			$duplicateOf = '';
+		}
+		if ($duplicateOf !== '' && $message === '') {
+			$message = 'Duplikat von Dokument #' . $duplicateOf . '.';
+		}
+		return ['found' => true, 'status' => strtoupper($scalar($task['status'] ?? null)), 'documentId' => $documentId, 'message' => $message, 'duplicateOf' => $duplicateOf];
+	}
+
+	/** 0.92.22 – Fehler, bei denen eine Wiederholung nichts ändert (Anfrage abgelehnt, Recht fehlt, Datei zu groß bzw. unpassend). */
+	public static function permanentHttpError(int $status): bool {
+		return in_array($status, [400, 401, 403, 404, 405, 413, 415, 422], true);
+	}
+
+	/** 0.92.22 – Klartext zu einer HTTP-Fehlerantwort von Paperless, mit der Begründung aus der Antwort (gekürzt). */
+	public static function httpErrorMessage(int $status, string $body): string {
+		$prefix = match (true) {
+			$status === 400 => 'Paperless lehnt die Anfrage ab',
+			$status === 401 => 'Paperless hat den API-Token abgelehnt',
+			$status === 403 => 'Dem Paperless-Benutzer fehlt die Berechtigung',
+			$status === 404 => 'Paperless kennt die Adresse nicht',
+			$status === 413 => 'Die Datei ist für Paperless bzw. den vorgeschalteten Proxy zu groß',
+			$status >= 500 => 'Paperless meldet einen Serverfehler',
+			default => 'Paperless meldet einen Fehler',
+		};
+		$reason = '';
+		$decoded = json_decode(trim($body), true);
+		if (is_array($decoded)) {
+			$parts = [];
+			foreach ($decoded as $key => $value) {
+				$texts = array_values(array_filter(array_map(static fn ($item): string => is_scalar($item) ? trim((string)$item) : '', is_array($value) ? $value : [$value]), static fn (string $text): bool => $text !== ''));
+				if ($texts === []) {
+					continue;
+				}
+				$parts[] = (is_string($key) && !in_array($key, ['detail', 'non_field_errors', 'error'], true) ? $key . ': ' : '') . implode(', ', $texts);
+			}
+			$reason = implode('; ', $parts);
+		} elseif (is_string($decoded)) {
+			$reason = trim($decoded);
+		} elseif (trim($body) !== '' && !preg_match('/<html|<!doctype/i', $body)) {
+			$reason = trim(strip_tags($body));
+		}
+		$reason = trim((string)(preg_replace('/\s+/u', ' ', $reason) ?? ''));
+		$reason = (string)(preg_replace('/Token\s+[A-Za-z0-9]{8,}/', 'Token [geschützt]', $reason) ?? '');
+		if (mb_strlen($reason) > 240) {
+			$reason = rtrim(mb_substr($reason, 0, 240)) . ' …';
+		}
+		$hint = '';
+		if ($status === 400 && preg_match('/\b(tags|document_type|correspondent|storage_path)\b/', $reason) && preg_match('/invalid pk|does not exist|existiert nicht|ungültig/i', $reason)) {
+			$hint = ' Bitte unter Administration → Paperless die Dokumenttyp- und Schlagwort-IDs mit Paperless abgleichen.';
+		} elseif ($status === 403) {
+			$hint = ' Der technische Paperless-Benutzer braucht mindestens: Dokumente hinzufügen, anzeigen und ändern.';
+		}
+		return $prefix . ' (HTTP ' . $status . ')' . ($reason !== '' ? ': ' . rtrim($reason, '. ') . '.' : '.') . $hint;
 	}
 
 	private function connectionDiagnosis(\Throwable $error): array {

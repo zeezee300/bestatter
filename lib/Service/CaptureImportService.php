@@ -160,7 +160,8 @@ class CaptureImportService {
 				$next = $job->select('next_attempt_at')->from('bestatter_integration_jobs')->where($job->expr()->eq('object_type', $job->createNamedParameter('EXTERNAL_DOCUMENT')))->andWhere($job->expr()->eq('object_id', $job->createNamedParameter($item['externalDocumentId'])))->andWhere($job->expr()->eq('job_status', $job->createNamedParameter('RETRY')))->orderBy('id', 'DESC')->setMaxResults(1)->executeQuery()->fetchOne();
 				$item['nextAttemptAt'] = $next !== false ? (string)$next : null;
 				$item['errorMessage'] = (string)($external['sync_error'] ?? '');
-				$stage = ['WAITING', 'Paperless-ngx hat nicht geantwortet – neuer Versuch folgt automatisch'];
+				// 0.92.22: Die Ursache (Netzwerk oder HTTP-Fehler mit Begründung) steht in errorMessage.
+				$stage = ['WAITING', 'Übergabe an Paperless-ngx fehlgeschlagen – neuer Versuch folgt automatisch'];
 			} elseif (in_array($sync, ['QUEUED'], true) || (string)($external['external_task_id'] ?? '') === '') {
 				$stage = ['SENDING', 'Wird an Paperless-ngx übergeben'];
 			} else {

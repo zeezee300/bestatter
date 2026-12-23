@@ -50,7 +50,11 @@ class CaseService {
 		$due = trim((string)($data['registry_due_date'] ?? ''));
 		$previousDue = trim((string)($previous['registry_due_date'] ?? ''));
 		$wasAuto = (string)($previous['registry_due_date_auto'] ?? '') === '1';
-		if ($due === '' || ($wasAuto && $due === $previousDue)) {
+		// 0.93.1: „automatisch berechnen“ setzt den Merker wieder auf 1 (vorher 0). Dann zählt der Wunsch des Clients,
+		// nicht der geänderte Fristwert; die Frist wird aus Sterbedatum/Niederlassung neu berechnet und bleibt automatisch.
+		$autoRequested = array_key_exists('registry_due_date_auto', $data) && (string)$data['registry_due_date_auto'] === '1';
+		$autoExplicitlyOff = array_key_exists('registry_due_date_auto', $data) && !$autoRequested;
+		if ($due === '' || ($autoRequested && (!$wasAuto || $due === $previousDue)) || (!$autoExplicitlyOff && $wasAuto && $due === $previousDue)) {
 			$data['registry_due_date'] = $computed;
 			$data['registry_due_date_auto'] = $computed !== '' ? '1' : '';
 		} elseif ($due !== $previousDue) {
@@ -159,6 +163,7 @@ class CaseService {
 		$lastName = trim((string)($data['last_name'] ?? $values['lastName'] ?? ''));
 		$this->assertNames($kind, $firstName, $lastName, $data);
 		$data = $this->normalizeMasterDates($data);
+		$data = $this->normalizeListValues($data);
 		$data = $this->normalizeBurialChoices($data);
 		$responsibleUid = trim((string)($data['responsible_employee'] ?? $values['responsibleEmployee'] ?? ''));
 		$data['responsible_employee'] = $this->team->assignee($responsibleUid)['uid'];
@@ -340,6 +345,7 @@ class CaseService {
 		unset($data['case_kind'], $data['order_type']);
 		$this->assertNames((string)$case['caseKind'], $firstName, $lastName, $data);
 		$data = $this->normalizeMasterDates($data);
+		$data = $this->normalizeListValues($data);
 		$data = $this->normalizeBurialChoices($data, $case['masterData']);
 		if (!$commercialState['editable']) {
 			foreach (['surcharge_pickup_rule_key', 'surcharge_height_rule_key', 'surcharge_weight_rule_key', 'surcharge_other_rule_key'] as $field) {
@@ -791,6 +797,15 @@ class CaseService {
 		if ($status === 'verwitwet' && $spouseDeath === '') {
 			$warnings[] = 'Bei „verwitwet“ ist noch kein Todesdatum des Ehepartners / der Ehepartnerin eingetragen.';
 		}
+		// 0.92.23: Rentenversicherungs- und Krankenversichertennummer auf Plausibilität prüfen (nur Hinweis).
+		$warnings = array_merge(
+			$warnings,
+			RequiredDocumentRules::pensionNumberWarnings((string)($data['social_security_number'] ?? ''), $birth, (string)(($data['birth_name'] ?? '') ?: ($data['last_name'] ?? ''))),
+			// Die Postrentennummer kann bei Hinterbliebenenrenten zur Nummer des verstorbenen Ehegatten gehören: nur Aufbau und Prüfziffer.
+			preg_match('/^\d{8}[A-Za-z]\d{3}$/', RequiredDocumentRules::normalizePensionNumber((string)($data['pension_insurance_number'] ?? ''))) === 1
+				? RequiredDocumentRules::pensionNumberWarnings((string)$data['pension_insurance_number'], '', '', 'Postrentennummer') : [],
+			RequiredDocumentRules::healthInsuranceNumberWarnings((string)($data['health_insurance_number'] ?? '')),
+		);
 		return $warnings;
 	}
 
@@ -1065,6 +1080,31 @@ class CaseService {
 			'updatedAt' => (string)($row['updated_at'] ?? ''),
 			'masterData' => json_decode((string)($row['master_data'] ?? '{}'), true) ?: [],
 		];
+	}
+
+	/**
+	 * 0.92.24: Anrede, Familienstand, Religion, Beziehung usw. auf den Eintrag der Werteliste abbilden („Verwitwet“ → „verwitwet“,
+	 * „ev.“ → „evangelisch“). Werte ohne Treffer bleiben unverändert. Siehe ValueListMatcher.
+	 */
+	private function normalizeListValues(array $data): array {
+		$lists = [];
+		foreach (array_unique(array_values(ValueListMatcher::FIELD_LISTS)) as $listKey) {
+			$needed = false;
+			foreach (ValueListMatcher::FIELD_LISTS as $field => $key) {
+				if ($key === $listKey && is_string($data[$field] ?? null) && trim($data[$field]) !== '') {
+					$needed = true;
+				}
+			}
+			if (!$needed) {
+				continue;
+			}
+			try {
+				$lists[$listKey] = $this->customizing->valuesForKey($listKey);
+			} catch (\Throwable) {
+				$lists[$listKey] = [];
+			}
+		}
+		return $lists === [] ? $data : ValueListMatcher::normalize($data, $lists);
 	}
 
 	private function normalizeBurialChoices(array $data, array $previous = []): array {
