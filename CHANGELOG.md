@@ -2,6 +2,21 @@
 
 Je Version ein Abschnitt `## x.y.z – Titel` (Format des Nextcloud App Stores).
 
+## 0.93.5 – Fallbezug von Aufgaben und Terminen
+
+- **Wichtig – Fallbezug bleibt erhalten:** Wer eine Aufgabe oder einen Termin in der Hauptansicht oder vom Dashboard aus bearbeitete, konnte den Eintrag unbemerkt vom Fall lösen – bei Aufträgen, Vorsorgen und älteren Sterbefällen. Der Fall bleibt jetzt immer zugeordnet; lösen lässt er sich nur noch nach Rückfrage. Die Systemprüfung nennt betroffene Einträge, `occ bestatter:repair-case-assignments` ordnet sie wieder zu.
+- **Fallauswahl:** Aufgaben, Termine, Dokumente, Belegeingang und Assistent bieten alle Sterbefälle, Aufträge und Vorsorgen an, nicht nur die neuesten.
+- **Aufgaben im Fall:** Ein in der Hauptansicht gesetzter Fall- oder Niederlassungsfilter blendet im Fall keine Aufgaben mehr aus.
+- **Abhaken:** Liste, Zahlen und der Knopf „Termin anlegen“ stimmen sofort. Die Kästchen sind für Screenreader beschriftet.
+- **Ruhigere Oberfläche:** Der Abgleich mit Nextcloud im Hintergrund nimmt nicht mehr den Cursor aus Such- und Filterfeldern und klappt geöffnete Bereiche nicht mehr zu.
+- **Geburts- und Sterbedatum:** Unmögliche Angaben (in der Zukunft, Tod vor Geburt) werden mit Hinweis am Feld abgelehnt.
+- **Meldungen:** Bei fehlender Verbindung oder abgelaufener Anmeldung sagt die App auf Deutsch, was zu tun ist. Nach erneuter Anmeldung in einem anderen Tab lässt sich weiter speichern.
+
+## 0.93.4 – Dialoge verschieben, Aufgabenliste
+
+- **Dialoge:** Auch hohe Fenster wie das Terminformular lassen sich an der Titelleiste nach unten verschieben, um die Seite dahinter zu sehen. Bisher ging das nur seitlich, weil der ganze Dialog im Fenster bleiben musste; jetzt bleibt beim Verschieben nach unten nur die Titelleiste sichtbar.
+- **Aufgabenliste:** Aufgaben mit „Termin anlegen“ oder „Termin am …“ (z. B. „Überführung koordinieren“) stehen wieder in einer Zeile; der Knopf „Bearbeiten“ rutschte bisher in eine eigene Zeile darunter.
+
 ## 0.93.3 – Korrekturen aus der Pilotabnahme 0.93.2
 
 - **Transportauftrag je Termin:** Jeder Termin hat im Reiter „Dokumente“ einen eigenen Eintrag für seinen Transportauftrag. Bisher ersetzte der Auftrag für einen weiteren Termin (z. B. Urnentransport nach der Überführung) den Eintrag des vorigen; war dieser final oder versendet, ließ sich der neue Auftrag nicht erzeugen.

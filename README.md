@@ -107,6 +107,7 @@ Nach der Aktivierung führt ein eigener Einrichtungsassistent (Navigation → Ei
 | `occ bestatter:restore <datei>` | Wiederherstellung, nur in eine leere Installation. |
 | `occ bestatter:restore-case <paket.zip> [<fallnummer>]` | Holt einen gelöschten Fall aus einem Sicherungspaket zurück (ohne Fallnummer Liste, ohne `--execute` Prüflauf). |
 | `occ bestatter:repair-file-references` | Ordnet Datei-Verweise nach einer Wiederherstellung mit einer älteren Version über den Ablageort neu zu (ohne `--execute` Prüflauf). |
+| `occ bestatter:repair-case-assignments` | Ordnet Aufgaben und Termine, die ihren Fallbezug verloren haben, über die gespeicherte Fallnummer wieder zu (ohne `--execute` Prüflauf). |
 | `occ bestatter:retention [--scope=cases\|records]` | Wendet die Aufbewahrungsrichtlinie an (nur bei eingeschalteter Richtlinie, mit Hinweisen auf laufende Aufbewahrungsfristen); löscht auch Termine und Aufgaben nach ihren eigenen Fristen. |
 | `occ bestatter:calendar-archive` | Nimmt erledigte Termine und Aufgaben abgeschlossener Fälle aus den Nextcloud-Kalendern; in der Fallakte bleiben sie (ohne `--execute` Vorschau, sonst täglich automatisch). |
 | `occ bestatter:purge [--remove-app]` | Entfernt alle Daten der App; mit `--remove-app` die App vollständig aus Nextcloud. |

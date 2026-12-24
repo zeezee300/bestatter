@@ -98,6 +98,24 @@ class CaseService {
 		return $this->withSideOrderSummaries(array_map([$this, 'mapCase'], $rows));
 	}
 
+	/**
+	 * 0.93.5: Kurzform aller Vorgänge. Die Fallliste liefert nur die neuesten Fälle einer Art; Auswahlfelder und Filter
+	 * brauchen jeden Vorgang, sonst fehlt der Fall eines Eintrags.
+	 * @return list<array{id:int,caseNumber:string,caseKind:string,firstName:string,lastName:string,branch:string,status:string}>
+	 */
+	public function caseOptions(): array {
+		$query = $this->db->getQueryBuilder();
+		$rows = $query->select('id', 'case_number', 'case_kind', 'first_name', 'last_name', 'branch', 'status')
+			->from('bestatter_cases')->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC')
+			->executeQuery()->fetchAllAssociative();
+		return array_map(static fn (array $row): array => [
+			'id' => (int)$row['id'], 'caseNumber' => (string)$row['case_number'],
+			'caseKind' => (string)($row['case_kind'] ?? '') !== '' ? (string)$row['case_kind'] : CaseKinds::DEATH,
+			'firstName' => (string)$row['first_name'], 'lastName' => (string)$row['last_name'],
+			'branch' => (string)($row['branch'] ?? ''), 'status' => (string)$row['status'],
+		], $rows);
+	}
+
 	public function searchCases(string $search = '', string $status = 'ALL', string $branch = 'ALL', string $responsible = 'ALL', int $limit = 25, int $offset = 0, string $sideOrders = 'ALL', string $labels = '', string $kind = 'ALL'): array {
 		$status = strtoupper(trim($status));
 		// 0.89.7: Vorgangsart (ALL = alle Arten, z. B. für die Nextcloud-Suche)
@@ -167,6 +185,7 @@ class CaseService {
 		$data = $this->normalizeBurialChoices($data);
 		$responsibleUid = trim((string)($data['responsible_employee'] ?? $values['responsibleEmployee'] ?? ''));
 		$data['responsible_employee'] = $this->team->assignee($responsibleUid)['uid'];
+		$this->assertCoreDates($data + ['date_of_death' => (string)($values['dateOfDeath'] ?? '')]);
 		$validationWarnings = $this->validateFamilyData($data);
 
 		$creationToken = trim((string)($values['creationToken'] ?? ''));
@@ -354,7 +373,8 @@ class CaseService {
 				}
 			}
 		}
-		$validationWarnings = $this->validateFamilyData($data);
+		$coreDateWarnings = $this->assertCoreDates($data, (array)$case['masterData'] + ['date_of_death' => (string)($case['dateOfDeath'] ?? '')]);
+		$validationWarnings = [...$coreDateWarnings, ...$this->validateFamilyData($data)];
 
 		$data['first_name'] = $firstName;
 		$data['last_name'] = $lastName;
@@ -760,6 +780,24 @@ class CaseService {
 			throw new \InvalidArgumentException($label . ' muss ein gültiges Datum im Format JJJJ-MM-TT sein.');
 		}
 		return $value;
+	}
+
+	/**
+	 * 0.93.5: Unmögliche Geburts- und Sterbedaten ablehnen. Bestehende Fälle bleiben bearbeitbar: Sind beide Angaben
+	 * unverändert, gibt es nur einen Hinweis.
+	 * @return list<string> Hinweise
+	 */
+	private function assertCoreDates(array $data, ?array $previous = null): array {
+		$value = static fn (array $source, string $field): string => is_scalar($source[$field] ?? null) ? trim((string)$source[$field]) : '';
+		$death = array_key_exists('date_of_death', $data) ? $value($data, 'date_of_death') : $value($previous ?? [], 'date_of_death');
+		$problems = CaseDateRules::problems($value($data, 'date_of_birth'), $death, CaseDateRules::latestDay());
+		if ($problems === []) {
+			return [];
+		}
+		if ($previous !== null && $value($data, 'date_of_birth') === $value($previous, 'date_of_birth') && $death === $value($previous, 'date_of_death')) {
+			return $problems;
+		}
+		throw new \InvalidArgumentException(implode(' ', $problems) . ' Bitte Geburts- und Sterbedatum prüfen.');
 	}
 
 	private function validateFamilyData(array $data): array {

@@ -42,6 +42,7 @@ class StabilizationService {
 		private ?OperatingModeService $operatingMode = null,
 		private ?ProcessUpdateService $processUpdates = null,
 		private ?TemplateUpdateService $templateUpdates = null,
+		private ?CaseAssignmentRepairService $caseAssignments = null,
 	) {
 	}
 
@@ -110,6 +111,7 @@ class StabilizationService {
 			$this->workflowCheck(),
 			$this->processUpdateCheck(),
 			$this->templateUpdateCheck(),
+			$this->caseAssignmentCheck(),
 			$this->assistantCheck(),
 			$this->captureOcrCheck(),
 			$this->assistantPrivacyCheck(),
@@ -728,6 +730,23 @@ class StabilizationService {
 			$messages[] = $message;
 		}
 		return $this->check('process_updates', 'Standardabläufe', 'WARN', implode(' · ', $messages), 'Die betroffenen Schritte wurden vom Kunden verändert und bleiben unangetastet. Bei Bedarf unter Customizing → Abläufe vergleichen; die übrigen Änderungen der Datei sind bereits übernommen.', $details, ['view' => 'customizing', 'tab' => 'processes', 'label' => 'Abläufe öffnen']);
+	}
+
+	/** 0.93.5: Aufgaben und Termine, die ihren Fallbezug verloren haben (Fallnummer noch gespeichert). */
+	private function caseAssignmentCheck(): array {
+		if ($this->caseAssignments === null) {
+			return $this->check('case_assignments', 'Fallbezug von Aufgaben und Terminen', 'OK', 'Nicht geprüft.');
+		}
+		try {
+			$items = $this->caseAssignments->find();
+		} catch (\Throwable $error) {
+			return $this->check('case_assignments', 'Fallbezug von Aufgaben und Terminen', 'WARN', 'Der Fallbezug konnte nicht geprüft werden: ' . $error->getMessage());
+		}
+		if ($items === []) {
+			return $this->check('case_assignments', 'Fallbezug von Aufgaben und Terminen', 'OK', 'Alle Aufgaben und Termine mit Fallnummer sind ihrem Fall zugeordnet.');
+		}
+		$details = array_map(static fn (array $item): string => ($item['type'] === 'schedule' ? 'Termin' : 'Aufgabe') . ' „' . $item['title'] . '“ – Fall ' . $item['caseNumber'], array_slice($items, 0, 20));
+		return $this->check('case_assignments', 'Fallbezug von Aufgaben und Terminen', 'WARN', count($items) . ' Eintrag/Einträge haben ihren Fallbezug verloren und fehlen im Fall.', 'Auf dem Server mit „occ bestatter:repair-case-assignments“ prüfen und wieder zuordnen.', $details);
 	}
 
 	/** 0.93.1: nicht übernommene Änderungen an Definitionen mitgelieferter Dokumentvorlagen. */

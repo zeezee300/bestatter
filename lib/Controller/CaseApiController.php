@@ -39,6 +39,12 @@ class CaseApiController extends ApiController {
 		return new DataResponse($this->caseService->listCases());
 	}
 
+	/** 0.93.5: alle Vorgänge (jede Art) in Kurzform für Auswahlfelder, Filter und die Zuordnung von Aufgaben und Terminen. */
+	#[NoAdminRequired]
+	public function caseOptions(): DataResponse {
+		return new DataResponse($this->caseService->caseOptions());
+	}
+
 	#[NoAdminRequired]
 	public function searchCases(string $query = '', string $status = 'ALL', string $branch = 'ALL', string $responsible = 'ALL', int $limit = 25, int $offset = 0, string $sideOrders = 'ALL', string $labels = '', string $kind = 'ALL'): DataResponse {
 		return new DataResponse($this->caseService->searchCases($query, $status, $branch, $responsible, $limit, $offset, $sideOrders, $labels, $kind));

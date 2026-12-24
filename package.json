@@ -1,6 +1,6 @@
 {
   "name": "nextcloud-bestatter",
-  "version": "0.93.3",
+  "version": "0.93.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",

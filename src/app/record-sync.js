@@ -1,5 +1,6 @@
 // 0.92.20: Laden von Aufgaben, Terminen und Nebenaufträgen sowie Abgleich mit Nextcloud im Hintergrund (aus main.js).
 import { groupwareSyncChanged, recordSinceDate } from '../modules/startup.js'
+import { isInteracting, keepView, syncFingerprint } from '../modules/quiet-render.js'
 
 export function createRecordSync(context) {
 	const recordsLoadedAt = {}
@@ -17,6 +18,12 @@ export function createRecordSync(context) {
 		} finally {
 			if (state.recordsLoading[type] === loading) delete state.recordsLoading[type]
 		}
+	}
+	/** 0.93.5: Kurzliste aller Vorgänge; bei einem Fehler bleibt der bisherige Stand. */
+	async function loadCaseOptions() {
+		const { api, apiBase, state } = context
+		const items = await api(`${apiBase}/cases/options`, { feedback: false, loadingLabel: false }).catch(() => null)
+		if (Array.isArray(items)) state.caseOptions = items
 	}
 	async function loadSideOrders(caseId = 0) {
 		const { api, sideOrdersUrl, state } = context
@@ -47,13 +54,14 @@ export function createRecordSync(context) {
 		render()
 	}
 	let backgroundSyncInFlight = false
+	let renderPending = false // 0.93.5: neue Daten geladen, aber wegen einer laufenden Eingabe noch nicht gezeichnet
 	async function refreshGroupwareSilently() {
 		const { api, apiBase, render, root, state } = context
 		if (
 			backgroundSyncInFlight ||
 			state.view === 'customizing' ||
 			state.view === 'master-data' ||
-			root.querySelector('.bp-modal, [data-order-signature], form:focus-within, .is-dirty')
+			isInteracting(root) // 0.93.5: auch Such- und Filterfelder außerhalb eines Formulars
 		)
 			return // 0.89.1: nie während der Unterschrift am Tablet
 		backgroundSyncInFlight = true
@@ -65,17 +73,22 @@ export function createRecordSync(context) {
 			const activeCaseId = state.view === 'case-detail' ? Number(state.currentCase?.id || 0) : 0
 			// 0.92.10: nichts Neues und Listen gerade erst geladen (z. B. direkt nach dem Start)
 			const freshlyLoaded = ['task', 'schedule'].every((type) => Date.now() - (recordsLoadedAt[`${type}:${activeCaseId}`] || 0) < 45000)
-			if (!groupwareSyncChanged(results) && freshlyLoaded) return
+			if (!groupwareSyncChanged(results) && freshlyLoaded && !renderPending) return
+			const before = syncFingerprint(state)
 			await Promise.all([loadRecordType('task', activeCaseId), loadRecordType('schedule', activeCaseId)])
 			if (state.view === 'task') await context.loadTaskScheduleActions?.().catch(() => {}) // 0.92.27: gebündelt je Fall
 			state.personalDay = await api(`${apiBase}/dashboard/personal-day`, { feedback: false })
 			// Eine während der Synchronisation begonnene Eingabe darf nicht durch
 			// den abschließenden Neuaufbau der Ansicht verloren gehen.
-			if (root.querySelector('.bp-modal, [data-order-signature], form:focus-within, .is-dirty')) return
+			if (syncFingerprint(state) !== before) renderPending = true
+			if (!renderPending || isInteracting(root)) return
+			const restoreView = keepView(root)
 			render()
+			restoreView()
+			renderPending = false
 		} finally {
 			backgroundSyncInFlight = false
 		}
 	}
-	return { loadRecordType, loadSideOrders, syncGroupware, refreshGroupwareSilently }
+	return { loadRecordType, loadCaseOptions, loadSideOrders, syncGroupware, refreshGroupwareSilently }
 }

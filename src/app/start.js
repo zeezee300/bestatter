@@ -93,6 +93,7 @@ export function createStart(context) {
 			loadStartupData({ api, apiBase, urls }),
 		]) // 0.92.10: Kataloge gebündelt in /api/startup
 			.then(async ([dashboard, personalDay, caseResult, , , contacts, start]) => {
+				await context.loadCaseOptions?.() // 0.93.5: vor dem ersten Zeichnen, damit jede Aufgabe ihren Fall kennt
 				const { team, helpAvailability } = start
 				state.labels = start.labels
 				state.documentKinds = start.documentKinds

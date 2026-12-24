@@ -7,6 +7,7 @@ import { offeredResources, groupByType, droppedKeys, normalizeKeys, requiredReso
 import { availabilityChip, availabilitySummary, changeReasonRequired, defaultDateTime, defaultScheduleStatus, defaultTime, durationFromEnd, endTime, fromMinutes, scheduleChanges, splitDateTime, startFromTimelineClick, statusHint, timelineHtml, toMinutes, workingHours } from './schedule-form.js'
 import { formatRecordDate as formatLocalRecordDate } from './local-date.js'
 import { isTransportType, readTransport, transportDefaults, transportDocumentLine, transportKindOf, transportSectionHtml } from './transport-order.js' // 0.93.0
+import { knownCases as allKnownCases } from './known-cases.js' // 0.93.5
 import { taskScheduleControlHtml, taskScheduleInfo } from './task-schedule.js' // 0.92.27
 import { createTransportOrderMail } from './transport-order-mail.js' // 0.92.29
 
@@ -24,6 +25,8 @@ export function createRecordsModule(ctx) {
 	const recordAssigneeUid = (...args) => ctx.recordAssigneeUid(...args)
 	const recordBranch = (...args) => ctx.recordBranch(...args)
 	const recordCaseNumber = (...args) => ctx.recordCaseNumber(...args)
+	const knownCases = () => allKnownCases(state) // 0.93.5: alle Vorgänge in Kurzform
+	const recordCase = (item) => knownCases().find((entry) => Number(entry.id) === Number(item?.caseId || 0)) || null
 	const recordItemUrl = (...args) => ctx.recordItemUrl(...args)
 	const recordUrl = (...args) => ctx.recordUrl(...args)
 	const transportOrderMail = createTransportOrderMail(ctx)
@@ -58,7 +61,9 @@ export function createRecordsModule(ctx) {
 	})
 
 	function filteredTaskRecords(records, overrides = {}) {
-		const filters = { ...DEFAULT_TASK_FILTERS, ...state.taskFilters, ...overrides }
+		// 0.93.5: Fall und Niederlassung filtern nur die Gesamtliste; im Fall sind beide nicht sichtbar und wirkten dort unbemerkt weiter.
+		const inCaseFilters = state.view === 'case-detail' ? { caseId: 'ALL', branch: 'ALL' } : {}
+		const filters = { ...DEFAULT_TASK_FILTERS, ...state.taskFilters, ...inCaseFilters, ...overrides }
 		const now = new Date()
 		const visible = records.filter((item) => {
 			if (!matchesDue(item, filters.due, now)) return false
@@ -91,16 +96,23 @@ export function createRecordsModule(ctx) {
 		})
 	}
 
+	const inCaseView = (caseId) => Number(caseId || 0) > 0
+	const byCaseNumber = (a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })
+	const caseName = (item) => [item.lastName, item.firstName].map((part) => String(part || '').trim()).filter(Boolean).join(', ')
+	/** 0.93.5: alle Vorgänge, nicht nur die zuletzt geladenen. */
+	const caseFilterOptions = () => knownCases().sort(byCaseNumber).map((item) => [String(item.id), `${item.caseNumber} · ${caseName(item)}`])
+	const branchFilterOptions = () => [...new Set(knownCases().map((item) => String(item.branch || item.masterData?.branch || '')).filter(Boolean))].sort().map((value) => [value, value])
+
 	function filterOptions(items, selected, allLabel) {
 		return `<option value="ALL">${esc(allLabel)}</option>${items.map(([value, label]) => `<option value="${esc(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${esc(label)}</option>`).join('')}`
 	}
 
 	function taskToolbar(caseId, records = []) {
-		const branches = [...new Set(state.cases.map((item) => String(item.branch || item.masterData?.branch || '')).filter(Boolean))].sort().map((value) => [value, value])
-		const cases = state.cases.slice().sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })).map((item) => [String(item.id), `${item.caseNumber} · ${item.lastName}, ${item.firstName}`])
+		const branches = branchFilterOptions()
+		const cases = caseFilterOptions()
 		const members = (state.team.members || []).map((member) => [member.uid, member.displayName || member.uid])
 		// 0.92.20: gemerkter Fall, den es nicht mehr gibt, würde die Liste unbemerkt leeren
-		if (state.taskFilters.caseId !== 'ALL' && !state.cases.some((item) => String(item.id) === String(state.taskFilters.caseId))) state.taskFilters.caseId = 'ALL'
+		if (!inCaseView(caseId) && state.taskFilters.caseId !== 'ALL' && !knownCases().some((item) => String(item.id) === String(state.taskFilters.caseId))) state.taskFilters.caseId = 'ALL'
 		saveTaskFilters(state.taskFilters, state.taskSort)
 		const inCase = Boolean(caseId)
 		const base = filteredTaskRecords(records, { due: 'ALL', phase: 'ALL', origin: 'ALL', caseId: 'ALL', branch: 'ALL', assignee: 'ALL', status: 'ALL', role: 'ALL' })
@@ -112,7 +124,7 @@ export function createRecordsModule(ctx) {
 			const selected = (state.taskFilters.due || 'ALL') === value
 			return `<button type="button" class="bp-due-chip ${selected ? 'is-selected' : ''} ${value === 'OVERDUE' && count ? 'is-overdue' : ''}" data-task-due="${value}" aria-pressed="${selected ? 'true' : 'false'}">${esc(label)} <b>${count}</b></button>`
 		}).join('')
-		const phase = phaseOptionGroups(records, taskKind, inCase ? caseKindOf(state.cases.find((item) => Number(item.id) === Number(caseId))) : '')
+		const phase = phaseOptionGroups(records, taskKind, inCase ? caseKindOf(recordCase({ caseId }) || state.currentCase) : '')
 		const selectedPhase = state.taskFilters.phase || 'ALL'
 		const phaseKnown = selectedPhase === 'ALL' || selectedPhase === 'NONE' || phase.groups.some((group) => group.options.some(([value]) => value === selectedPhase))
 		const [missingKind, missingPhase] = selectedPhase.split(':')
@@ -139,8 +151,8 @@ export function createRecordsModule(ctx) {
 	function recordToolbar(type, caseId) {
 		if (caseId || !['schedule', 'document'].includes(type)) return ''
 		const filters = type === 'schedule' ? state.scheduleFilters : state.documentFilters
-		const branches = [...new Set(state.cases.map((item) => String(item.branch || item.masterData?.branch || '')).filter(Boolean))].sort().map((value) => [value, value])
-		const cases = state.cases.slice().sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })).map((item) => [String(item.id), `${item.caseNumber} · ${item.lastName}, ${item.firstName}`])
+		const branches = branchFilterOptions()
+		const cases = caseFilterOptions()
 		const statuses = selectableRecordValues(type, 'status')
 		const titleFilter = type === 'document' ? `<label><span>Dokumentenart</span><select data-record-filter="title" data-record-filter-type="document">${filterOptions(selectableRecordValues('document', 'documentType'), filters.title, 'Alle Dokumentarten')}</select></label>` : ''
 		const kindFilter = type === 'schedule' ? `<label><span>Terminart</span><select data-record-filter="kind" data-record-filter-type="schedule">${filterOptions([['INTERNAL_ACTIVITY', 'Interne Tätigkeit'], ['EXTERNAL_APPOINTMENT', 'Externer Fixtermin']], filters.kind, 'Alle Terminarten')}</select></label>` : ''
@@ -294,8 +306,9 @@ export function createRecordsModule(ctx) {
 		if (type === 'activity') return historyRows(visible)
 		return `<div class="bp-record-list">${visible.map((item) => {
 			const caseNumber = recordCaseNumber(item)
+			// 0.93.4: Terminknopf bzw. „Termin am …“ steht in der Badge-Spalte; als eigenes Rasterelement schob er „Bearbeiten“ in eine neue Zeile.
 			const scheduleControl = type === 'task' ? taskScheduleControlHtml(item, state, esc) : ''
-			return `<article class="bp-record-row" data-record-row="${item.id}"><label class="bp-record-check">${type === 'task' ? `<input type="checkbox" data-task-complete="${item.id}" ${item.status === 'ERLEDIGT' ? 'checked' : ''}>` : '<span>◷</span>'}</label><button class="bp-record-content" data-record-id="${item.id}" data-record-type="${type}"><b>${caseNumber ? `<span class="bp-case-number">Fall ${esc(caseNumber)}</span>` : ''}${esc(item.title)}</b><small>${recordMeta(item, type)}</small>${recordResourceChips(item, type)}</button>${scheduleControl}<div class="bp-record-badges">${recordBadges(item, type)}</div><button class="bp-secondary edit-record" data-record-id="${item.id}" data-record-type="${type}">Bearbeiten</button></article>`
+			return `<article class="bp-record-row" data-record-row="${item.id}"><label class="bp-record-check">${type === 'task' ? `<input type="checkbox" data-task-complete="${item.id}" aria-label="${esc(item.title)}${caseNumber ? ` (Fall ${esc(caseNumber)})` : ''} erledigt" ${item.status === 'ERLEDIGT' ? 'checked' : ''}>` : '<span>◷</span>'}</label><button class="bp-record-content" data-record-id="${item.id}" data-record-type="${type}"><b>${caseNumber ? `<span class="bp-case-number">Fall ${esc(caseNumber)}</span>` : ''}${esc(item.title)}</b><small>${recordMeta(item, type)}</small>${recordResourceChips(item, type)}</button><div class="bp-record-badges">${scheduleControl}${recordBadges(item, type)}</div><button class="bp-secondary edit-record" data-record-id="${item.id}" data-record-type="${type}">Bearbeiten</button></article>`
 		}).join('')}</div>`
 	}
 
@@ -356,9 +369,12 @@ export function createRecordsModule(ctx) {
 		return value.length >= 16 ? value.slice(0, 16) : value
 	}
 
-	function caseOptions(selectedCaseId = 0, type = 'task') {
+	function caseOptions(selectedCaseId = 0, type = 'task', item = null) {
 		const generalLabel = type === 'schedule' ? 'allgemeiner Termin' : 'allgemeine Aufgabe'
-		return `<option value="0">Keine Fallzuordnung (${generalLabel})</option>${state.cases.slice().sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber), 'de', { numeric: true })).map((entry) => `<option value="${entry.id}" ${Number(entry.id) === Number(selectedCaseId) ? 'selected' : ''}>${esc(entry.caseNumber)} · ${esc(entry.lastName)}, ${esc(entry.firstName)}</option>`).join('')}`
+		const entries = knownCases().sort(byCaseNumber)
+		// 0.93.5: Der Fall des Eintrags steht immer zur Auswahl – sonst stünde „Keine Fallzuordnung“ da und Speichern löste ihn vom Fall.
+		if (Number(selectedCaseId) > 0 && !entries.some((entry) => Number(entry.id) === Number(selectedCaseId))) entries.unshift({ id: Number(selectedCaseId), caseNumber: item?.caseNumber || `Fall ${Number(selectedCaseId)}`, lastName: item?.data?.casePersonName || '', firstName: '' })
+		return `<option value="0">Keine Fallzuordnung (${generalLabel})</option>${entries.map((entry) => `<option value="${entry.id}" ${Number(entry.id) === Number(selectedCaseId) ? 'selected' : ''}>${esc(entry.caseNumber)}${caseName(entry) ? ` · ${esc(caseName(entry))}` : ''}</option>`).join('')}`
 	}
 
 	/**
@@ -428,11 +444,15 @@ export function createRecordsModule(ctx) {
 		// 0.90.5: Statt 00:00 Uhr beginnen neue Termine mit dem Arbeitsbeginn, Aufgaben sind zum Arbeitsende fällig (Customizing → Terminplanung).
 		const defaultDate = ['task','schedule'].includes(type) ? defaultDateTime(type, state.scheduling, now) : '' // 0.92.21: Termine nicht in der Vergangenheit vorschlagen
 		const selectedCaseId = Number(item?.caseId || caseId || 0)
-		const selectedCase = state.cases.find((entry) => Number(entry.id) === selectedCaseId)
+		// 0.93.5: Fall des Eintrags nachladen, wenn nur seine Kurzform bekannt ist (Vorbelegung des Transportauftrags aus den Stammdaten)
+		let selectedCase = knownCases().find((entry) => Number(entry.id) === selectedCaseId)
+		if (selectedCaseId > 0 && !selectedCase?.masterData && type === 'schedule' && urls?.cases) {
+			try { selectedCase = await api(`${urls.cases}/${selectedCaseId}`, { feedback: false }) } catch (_) { /* ohne Vorbelegung aus den Stammdaten */ }
+		}
 		const linkedCase = item?.caseNumber || selectedCase?.caseNumber || (caseId && state.currentCase?.id === caseId ? state.currentCase.caseNumber : '')
 		const baseData = { ...(item?.data || {}), ...(preset.data || {}) }
 		// 0.92.24: Stammdaten und Termine des Falls für die Vorbelegung des Transportauftrags (nur eindeutige Quellen)
-		const transportCaseData = () => { const id = Number(selectedCaseId || 0); return (Number(state.currentCase?.id) === id ? state.currentCase?.masterData : (state.cases.find((entry) => Number(entry.id) === id)?.masterData)) || {} }
+		const transportCaseData = () => { const id = Number(selectedCaseId || 0); return (Number(state.currentCase?.id) === id ? state.currentCase?.masterData : (state.cases.find((entry) => Number(entry.id) === id)?.masterData || selectedCase?.masterData)) || {} }
 		let transportServiceItems = []
 		let transportServicesLoaded = false
 		const loadTransportServicesFor = async (scheduleType) => {
@@ -464,7 +484,7 @@ export function createRecordsModule(ctx) {
 		}
 		const initialMailAfterCreate = baseData.transportMailAfterCreate !== undefined ? Boolean(baseData.transportMailAfterCreate) : Boolean(initialScheduleType?.transportMailAfterCreate)
 		// 0.92.0: Mit Fallbezug nur Ressourcen der Niederlassung des Falls (oder „Alle Niederlassungen“).
-		const caseBranchKey = (caseIdValue) => { const id = Number(caseIdValue || 0); if (!id) return ''; const found = state.cases.find((entry) => Number(entry.id) === id) || (Number(state.currentCase?.id) === id ? state.currentCase : null); return String(found?.branch || found?.masterData?.branch || '') }
+		const caseBranchKey = (caseIdValue) => { const id = Number(caseIdValue || 0); if (!id) return ''; const found = knownCases().find((entry) => Number(entry.id) === id); return String(found?.branch || found?.masterData?.branch || '') }
 		const branchLabel = (key) => (state.scheduling?.branches || []).find((branch) => branch.key === key)?.name || (state.branches || []).find((branch) => branch.key === key)?.name || key
 		let currentBranch = caseBranchKey(selectedCaseId)
 		const resourceTypes = state.scheduling?.resourceTypes
@@ -487,7 +507,7 @@ export function createRecordsModule(ctx) {
 		const generalRecordLabel = type === 'schedule' ? 'ein allgemeiner Termin' : 'eine allgemeine Aufgabe'
 		const caseField = fixedCase
 			? `<input type="hidden" name="caseId" value="${selectedCaseId}">`
-			: `<label>Fallnummer (optional)<select name="caseId">${caseOptions(selectedCaseId, type)}</select><small>Ohne Fallzuordnung wird ${generalRecordLabel} angelegt.</small></label>`
+			: `<label>Fallnummer (optional)<select name="caseId">${caseOptions(selectedCaseId, type, item)}</select><small>Ohne Fallzuordnung wird ${generalRecordLabel} angelegt.</small></label>`
 		const configuredWorkflowActions = type === 'task' && editing && processActions ? `<section class="bp-follow-up bp-configured-workflows"><h3>Knöpfe aus dem Ablauf</h3><p>Diese Aufgabe ist ein Schritt des Ablaufs${baseData.processPhase ? ` (Phase ${Number(baseData.processPhase)})` : ''}. „Entfällt“ und „Wieder öffnen“ stehen im Fall unter „Aufgaben“ bereit. Ungespeicherte Formularänderungen werden durch die Knöpfe nicht übernommen.</p><article><b>${esc(processActions.title || '')}</b><div>${processActions.actions.map((action) => {
 			const recoveryHint = action.outputMissing ? `<small class="bp-warning">${action.recoveryReason === 'STALE_RUNNING' ? 'Ein früherer Dokumentlauf wurde nicht abgeschlossen.' : 'Die Ausgaben der früheren Ausführung sind nicht vollständig vorhanden.'} Bitte die Dokumente erneut erzeugen.</small>` : ''
 			const resultButton = action.executed && ['DOCUMENT', 'DOCUMENT_BUNDLE'].includes(action.type) && action.lastRun?.result
@@ -529,6 +549,7 @@ export function createRecordsModule(ctx) {
 		root.insertAdjacentHTML('beforeend', `<div class="bp-modal"><form id="record-form" class="bp-record-form bp-record-form-${type}"><h2>${editing ? 'Bearbeiten' : 'Neu anlegen'} · ${recordLabels[type]}</h2>${fixedCase && linkedCase ? `<p class="bp-record-case-context">Fall ${esc(linkedCase)} · Die Fallnummer und der Rücksprung-Link werden auch in Nextcloud angezeigt.</p>` : ''}${body}<p class="bp-save-state" id="record-form-state"></p><div class="bp-modal-actions"><button type="button" class="bp-secondary" id="cancel-record">Abbrechen</button><button class="bp-primary" id="save-record">${editing ? 'Änderungen speichern' : 'In Nextcloud speichern'}</button></div></form></div>`)
 		const modals = root.querySelectorAll('.bp-modal'); const modal = modals[modals.length - 1]
 		const form = modal.querySelector('#record-form')
+		if (form.elements.caseId?.tagName === 'SELECT') form.elements.caseId.value = String(selectedCaseId) // 0.93.5
 		if (isEvent && initialScheduleType && form.elements.schedulePresetKey) form.elements.schedulePresetKey.value = initialScheduleType.key
 		if (scheduleHistory.length) {
 			const historyRows = scheduleHistory.map((entry) => `<li><b>${esc(entry.action)}</b> · ${esc(entry.changedBy)} · ${esc(new Date(entry.createdAt).toLocaleString('de-DE'))}${entry.reason ? `<small>Grund: ${esc(entry.reason)}</small>` : ''}${(entry.changes||[]).map((change)=>`<small>${esc(change.label)}: ${esc(String(change.before||'–'))} → ${esc(String(change.after||'–'))}</small>`).join('')}</li>`).join('')
@@ -541,7 +562,7 @@ export function createRecordsModule(ctx) {
 		const scheduleTypeLabel = (scheduleType) => String(scheduleType?.name || scheduleType?.label || scheduleType?.title || '').trim()
 		const caseLastName = () => {
 			const id = Number(form.elements.caseId?.value || selectedCaseId || 0)
-			const candidates = [state.cases.find((entry) => Number(entry.id) === id), Number(state.currentCase?.id) === id ? state.currentCase : null, selectedCase]
+			const candidates = [knownCases().find((entry) => Number(entry.id) === id), Number(selectedCase?.id) === id ? selectedCase : null]
 			for (const entry of candidates) {
 				const lastName = String(entry?.lastName || entry?.masterData?.last_name || '').trim()
 				if (lastName) return lastName
@@ -716,6 +737,9 @@ export function createRecordsModule(ctx) {
 			})
 			updateScheduleHints(); loadAvailability()
 		}
+		// 0.93.5: Vom Fall lösen nur, wenn „Keine Fallzuordnung“ bewusst gewählt und bestätigt wurde.
+		const detaching = () => editing && Number(item?.caseId || 0) > 0 && form.elements.caseId?.tagName === 'SELECT' && Number(form.elements.caseId.value || 0) === 0
+		const confirmDetach = async () => !detaching() || typeof ctx.confirmAction !== 'function' || Boolean(await ctx.confirmAction(`„${item.title}“ gehört dann nicht mehr zu ${linkedCase ? `Fall ${linkedCase}` : 'diesem Fall'} und fehlt dort in Aufgaben, Terminen und Ablauf.`, { title: 'Vom Fall lösen?', confirmLabel: 'Vom Fall lösen', cancelLabel: 'Abbrechen', danger: true }))
 		const persist = async () => {
 			const data = Object.fromEntries(new FormData(form))
 			const externalParticipantNames = type === 'schedule' ? String(data.externalParticipants || '').split(';').map((value) => value.trim()).filter(Boolean) : []
@@ -728,7 +752,7 @@ export function createRecordsModule(ctx) {
 			const payload = JSON.stringify({ ...baseData, description: data.description || '', priority: data.priority || 'NORMAL', ...(type === 'task' ? { assigneeUid: data.assigneeUid || assigneeUid } : {}), ...(type === 'schedule' ? { assigneeUids: [...form.querySelectorAll('[name="assigneeUids"]:checked')].map((input)=>input.value), resourceKeys:[...form.querySelectorAll('[name="resourceKeys"]:checked')].map((input)=>input.value), schedulePresetKey: data.schedulePresetKey || '', scheduleTypeKey:data.schedulePresetKey||'', durationMinutes: Math.max(15, Number(data.durationMinutes || 60)), bufferBeforeMinutes:Math.max(0,Number(data.bufferBeforeMinutes||0)),bufferAfterMinutes:Math.max(0,Number(data.bufferAfterMinutes||0)),changeReason:data.changeReason||'',conflictOverride:Boolean(data.conflictOverride), scheduleKind: data.scheduleKind || 'INTERNAL_ACTIVITY', appointmentCategory: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.schedulePresetKey ? (selectedType()?.appointmentCategory || data.appointmentCategory || '') : (data.appointmentCategory || '')) : '', location: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? (data.location || '') : '', externalContactIds: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalContactIds : [], externalContacts: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? linkedExternalContacts : [], externalParticipantsAdditional: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipantsAdditional : '', externalParticipants: data.scheduleKind === 'EXTERNAL_APPOINTMENT' ? externalParticipants : '', transportKind: transportKindOf(selectedType()), transportMailAfterCreate: isTransportType(selectedType()) ? Boolean(data.transportMailAfterCreate) : false, ...(isTransportType(selectedType()) ? { transport: readTransport(form, transportDefaultsNow) } : {}) } : {}), ...(baseData.kind === 'EMAIL_DRAFT' ? { recipient: data.recipient || '', recipientCategory: data.recipientCategory || baseData.recipientCategory || '' } : {}), ...(type === 'activity' || baseData.kind === 'CONTACT_ACTIVITY' ? { kind: 'CONTACT_ACTIVITY', contact: data.contact || '', channel: data.channel || 'Telefon' } : {}) })
 			const url = editing ? recordItemUrl(item.id) : recordUrl(type)
 			const recordDate = type === 'task' ? `${data.taskDate}T${data.taskTime || defaultTime('task', state.scheduling)}` : (data.date || '')
-			return api(url, { method: editing ? 'PUT' : 'POST', body: new URLSearchParams({ title: data.title, date: recordDate, status: data.status, caseId: Number(data.caseId || 0), data: payload }) })
+			return api(url, { method: editing ? 'PUT' : 'POST', body: new URLSearchParams({ title: data.title, date: recordDate, status: data.status, caseId: Number(data.caseId || 0), ...(detaching() ? { detachCase: '1' } : {}), data: payload }) })
 		}
 		modal.querySelector('#cancel-record').onclick = () => { clearTimeout(availabilityTimer); modal.remove() }
 		const bindTransportDocumentButtons = (scope) => scope.querySelectorAll('.open-transport-document').forEach((button) => {
@@ -805,6 +829,7 @@ export function createRecordsModule(ctx) {
 			event.preventDefault()
 			const status = modal.querySelector('#record-form-state')
 			const submit = modal.querySelector('#save-record')
+			if (!(await confirmDetach())) return
 			submit.disabled = true
 			status.textContent = 'Speichert …'; status.dataset.state = 'saving'
 			try {

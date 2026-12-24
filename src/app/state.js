@@ -7,6 +7,7 @@ export function createInitialState(savedWorkspace = {}) {
 		dashboard: {},
 		team: { currentUid: '', members: [] },
 		cases: [],
+		caseOptions: [], // 0.93.5: alle Vorgänge in Kurzform (Auswahlfelder, Filter); „cases“ enthält nur geladene Fälle
 		customizing: [],
 		surchargeRules: [],
 		burialVariantRules: [],

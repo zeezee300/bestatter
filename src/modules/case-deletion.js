@@ -18,6 +18,7 @@ export function forgetCase(state, caseId) {
 	if (!id) return
 	const belongs = (item) => Number(item?.caseId ?? item?.case_id ?? 0) === id
 	state.cases = (state.cases || []).filter((item) => Number(item.id) !== id)
+	state.caseOptions = (state.caseOptions || []).filter((item) => Number(item.id) !== id) // 0.93.5
 	if (Array.isArray(state.caseSearch?.items)) state.caseSearch.items = state.caseSearch.items.filter((item) => Number(item.id) !== id)
 	Object.keys(state.records || {}).forEach((key) => { if (Array.isArray(state.records[key])) state.records[key] = state.records[key].filter((item) => !belongs(item)) })
 	if (Number(state.currentCase?.id || 0) === id || Number(state.currentCaseId || 0) === id) {

@@ -2909,3 +2909,8 @@ html.bp-signing #header { visibility: hidden; }
 #bestatter-app .bp-task-schedule-action { flex: 0 0 auto; min-height: 0; padding: 2px 9px; font-size: 12px; line-height: 1.5; white-space: nowrap; }
 #bestatter-app .bp-task-schedule-link { flex: 0 0 auto; font-size: 12px; white-space: nowrap; }
 #bestatter-app .bp-glance-task .bp-task-schedule-action, #bestatter-app .bp-glance-task .bp-task-schedule-link { margin-left: 2px; }
+/* 0.93.4: „Termin am …“ in der Übersichtskachel nicht wie der Aufgabentitel dehnen und kürzen */
+#bestatter-app .bp-glance-task .bp-link-button.bp-task-schedule-link { flex: 0 0 auto; overflow: visible; }
+/* 0.93.5: unmögliches Geburts- oder Sterbedatum direkt am Feld */
+#bestatter-app .bp-date-error { display: block; margin-top: 4px; color: #b42318; font-weight: 700; }
+#bestatter-app input[aria-invalid="true"] { border-color: #b42318; }

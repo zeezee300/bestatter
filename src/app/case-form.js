@@ -4,6 +4,25 @@ import { caseKindOf, masterNameNotice, masterNamesMissing } from '../modules/cas
 import { coalesce } from '../modules/save-lock.js'
 import { caseDisplayName, caseEyebrow } from '../modules/case-kinds.js'
 
+/** 0.93.5: Abgelehntes Geburts- oder Sterbedatum direkt am Feld kennzeichnen; ohne passende Meldung verschwindet die Kennzeichnung. */
+export function markCoreDates(form, message = '') {
+	const sentences = String(message).match(/Das (?:Geburts|Sterbe)datum liegt[^.]*\./g) || []
+	for (const [name, word] of [['date_of_birth', 'Geburtsdatum'], ['date_of_death', 'Sterbedatum']]) {
+		const field = form?.elements?.[name]
+		if (!field?.insertAdjacentHTML) continue
+		const text = sentences.filter((sentence) => sentence.includes(word)).join(' ')
+		const id = `bp-date-error-${name}`
+		form.querySelector(`#${id}`)?.remove()
+		field.removeAttribute('aria-invalid')
+		if (field.getAttribute('aria-describedby') === id) field.removeAttribute('aria-describedby')
+		if (!text) continue
+		field.setAttribute('aria-invalid', 'true')
+		field.setAttribute('aria-describedby', id)
+		field.insertAdjacentHTML('afterend', `<small class="bp-date-error" id="${id}"></small>`)
+		form.querySelector(`#${id}`).textContent = text
+	}
+}
+
 export function createCaseForm(context) {
 	function bindMasterForm() {
 		const { api, apiBase, caseGuidance, render, state, urls } = context
@@ -79,6 +98,7 @@ export function createCaseForm(context) {
 				const warnings = Array.isArray(state.currentCase.validationWarnings) ? state.currentCase.validationWarnings : []
 				stateLabel.textContent = warnings.length ? `Gespeichert – Hinweis: ${warnings.join(' ')}` : 'Gespeichert'
 				stateLabel.dataset.state = warnings.length ? 'warning' : 'saved'
+				markCoreDates(form, warnings.join(' '))
 				// 0.92.21: Hinweise im Formular (z. B. „verwitwet – kein Todesdatum“) nach dem Speichern nachziehen
 				const familyBox = context.root.querySelector('.bp-family-guidance')
 				if (familyBox) {
@@ -94,6 +114,7 @@ export function createCaseForm(context) {
 			} catch (error) {
 				stateLabel.textContent = error.message
 				stateLabel.dataset.state = 'error'
+				markCoreDates(form, error.message)
 			} finally {
 				state.createInFlight = false
 			}

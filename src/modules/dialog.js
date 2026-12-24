@@ -6,6 +6,8 @@
 
 export const DIALOG_DISCARD_QUESTION = 'Änderungen verwerfen?'
 export const DIALOG_DRAG_MIN_WIDTH = 900
+/** 0.93.4: So viel vom Dialog (mindestens die Titelleiste) bleibt beim Verschieben nach unten im Fenster sichtbar. */
+export const DIALOG_KEEP_VISIBLE = 48
 
 const FOCUSABLE = [
 	'button:not([disabled])',
@@ -193,6 +195,14 @@ export function createDialogManager({ esc = (value) => String(value ?? ''), conf
 		if (target instanceof Element && target.matches(FIELD_SELECTOR)) record.lastField = target
 	}
 
+	// 0.93.4: Senkrecht begrenzt nur die Titelleiste. Hohe Dialoge (z. B. das Terminformular in fast voller Fensterhöhe)
+	// ließen sich bisher kaum nach unten schieben, weil der ganze Dialog im Fenster bleiben musste. Jetzt darf der untere Teil
+	// aus dem Fenster ragen; die Titelleiste bleibt immer sichtbar, damit man den Dialog zurückholen kann.
+	function maxDialogTop(height, handle) {
+		const barHeight = Math.max(Number(handle?.getBoundingClientRect?.().height || 0), Number(handle?.offsetHeight || 0), DIALOG_KEEP_VISIBLE)
+		return Math.max(8, height - barHeight - 8)
+	}
+
 	function makeDraggable(overlay, record) {
 		const handle = record.titlebar
 		const card = record.card
@@ -210,7 +220,7 @@ export function createDialogManager({ esc = (value) => String(value ?? ''), conf
 				const width = Math.max(Number(view?.innerWidth || 0), 1)
 				const height = Math.max(Number(view?.innerHeight || 0), 1)
 				const maxLeft = Math.max(8, width - rect.width - 8)
-				const maxTop = Math.max(8, height - rect.height - 8)
+				const maxTop = maxDialogTop(height, handle)
 				const left = Math.min(maxLeft, Math.max(8, start.left + Number(moveEvent.clientX || 0) - start.x))
 				const top = Math.min(maxTop, Math.max(8, start.top + Number(moveEvent.clientY || 0) - start.y))
 				card.style.position = 'fixed'
@@ -398,7 +408,7 @@ export function createDialogManager({ esc = (value) => String(value ?? ''), conf
 			const card = record.card
 			const rect = card.getBoundingClientRect()
 			card.style.left = `${Math.round(Math.min(Math.max(8, view.innerWidth - rect.width - 8), Math.max(8, rect.left)))}px`
-			card.style.top = `${Math.round(Math.min(Math.max(8, view.innerHeight - rect.height - 8), Math.max(8, rect.top)))}px`
+			card.style.top = `${Math.round(Math.min(maxDialogTop(view.innerHeight, record.titlebar), Math.max(8, rect.top)))}px`
 		}
 	})
 

@@ -78,9 +78,7 @@ export function createBinder(context) {
 			notifyError,
 			notifySuccess,
 			notifyWarning,
-			recordBadges,
 			recordLabels,
-			recordMeta,
 			render,
 			root,
 			saveRecord,
@@ -129,7 +127,8 @@ export function createBinder(context) {
 					state.caseSearch.kind = caseKindForView(state.view)
 					await Promise.all([loadCaseSearch(true), context.loadOrderTypes()])
 				}
-				if (recordLabels[state.view]) await loadRecordType(state.view)
+				if (recordLabels[state.view]) await Promise.all([loadRecordType(state.view), context.loadCaseOptions?.()])
+				if (state.view === 'inbox') await context.loadCaseOptions?.()
 				// 0.93.1: Nach dem fallbezogenen Laden der Fallaufgaben wieder die fallübergreifende Aufgabenliste laden.
 				if (state.view === 'dashboard') await loadRecordType('task').catch(() => {})
 				if (state.view === 'task') {
@@ -417,7 +416,6 @@ export function createBinder(context) {
 				const item = (state.records.task || []).find((record) => record.id === Number(input.dataset.taskComplete))
 				if (!item) return
 				const previousStatus = item.status
-				const row = input.closest('[data-record-row]')
 				input.disabled = true
 				item.status = input.checked ? 'ERLEDIGT' : 'OFFEN'
 				try {
@@ -436,16 +434,18 @@ export function createBinder(context) {
 								render()
 							},
 						})
-					if (item.status === 'ERLEDIGT' && !state.showCompletedTasks && state.taskFilters.status !== 'ERLEDIGT') {
-						row?.remove()
-						if (!root.querySelector('.bp-record-row'))
-							root.querySelector('.bp-record-panel')?.insertAdjacentHTML('beforeend', '<p class="bp-empty">Keine passenden Einträge vorhanden.</p>')
-					} else if (row) {
-						const badges = row.querySelector('.bp-record-badges')
-						if (badges) badges.innerHTML = recordBadges(item, 'task')
-						row.querySelector('.bp-record-content small').innerHTML = recordMeta(item, 'task')
-						input.disabled = false
-					}
+					// 0.93.5: Liste, Zähler und Terminknopf gemeinsam neu aufbauen; der Fokus bleibt bei der Aufgabe bzw. der nächsten Zeile.
+					if (['task', 'case-detail'].includes(state.view)) {
+						const ids = [...root.querySelectorAll('[data-task-complete]')].map((entry) => entry.dataset.taskComplete)
+						const position = ids.indexOf(input.dataset.taskComplete)
+						const hadFocus = [input, document.body, null].includes(document.activeElement)
+						render()
+						if (hadFocus && !root.querySelector('.bp-modal')) {
+							const next = [input.dataset.taskComplete, ...ids.slice(position + 1), ...ids.slice(0, Math.max(0, position)).reverse()]
+								.map((id) => root.querySelector(`[data-task-complete="${id}"]`)).find(Boolean)
+							next?.focus({ preventScroll: true })
+						}
+					} else input.disabled = false
 				} catch (error) {
 					item.status = previousStatus
 					input.checked = previousStatus === 'ERLEDIGT'

@@ -99,6 +99,7 @@ return ['routes' => [
 	['name' => 'helpApi#resolveFeedback', 'url' => '/api/assistant/help/feedback/{id}', 'verb' => 'DELETE'],
 	['name' => 'caseApi#listCases', 'url' => '/api/cases', 'verb' => 'GET'],
 	['name' => 'caseApi#searchCases', 'url' => '/api/cases/search', 'verb' => 'GET'],
+	['name' => 'caseApi#caseOptions', 'url' => '/api/cases/options', 'verb' => 'GET'], // 0.93.5: alle Vorgänge für Auswahlfelder
 	['name' => 'caseApi#createCase', 'url' => '/api/cases', 'verb' => 'POST'],
 	['name' => 'caseApi#getCase', 'url' => '/api/cases/{id}', 'verb' => 'GET'],
 	['name' => 'caseApi#caseCompleteness', 'url' => '/api/cases/{id}/completeness', 'verb' => 'GET'],

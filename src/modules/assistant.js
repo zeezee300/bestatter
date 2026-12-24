@@ -1,5 +1,7 @@
 import { handbookHelpLink, handbookUrl } from './handbook.js'
 
+import { knownCases } from './known-cases.js'
+
 export function createAssistantModule(ctx) {
 	const { state } = ctx
 	const esc = (...args) => ctx.esc(...args)
@@ -328,8 +330,9 @@ export function createAssistantModule(ctx) {
 		const side = state.assistantSidebar || { open: false, command: '', caseId: 0, preview: null }
 		const selectedCase = Number(side.caseId || state.currentCase?.id || 0)
 		const preview = side.preview
-		const caseOptions = (state.cases || []).map((item) => `<option value="${item.id}" ${selectedCase === Number(item.id) ? 'selected' : ''}>${esc(item.caseNumber)} · ${esc(item.firstName)} ${esc(item.lastName)}</option>`).join('')
-		const selectedCaseData = (state.cases || []).find((item) => Number(item.id) === selectedCase) || (Number(state.currentCase?.id) === selectedCase ? state.currentCase : null)
+		const allCases = knownCases(state) // 0.93.5: alle Vorgänge
+		const caseOptions = allCases.map((item) => `<option value="${item.id}" ${selectedCase === Number(item.id) ? 'selected' : ''}>${esc(item.caseNumber)} · ${esc(item.firstName)} ${esc(item.lastName)}</option>`).join('')
+		const selectedCaseData = allCases.find((item) => Number(item.id) === selectedCase) || (Number(state.currentCase?.id) === selectedCase ? state.currentCase : null)
 		const selectedCaseLabel = selectedCaseData ? `${selectedCaseData.caseNumber} · ${selectedCaseData.firstName} ${selectedCaseData.lastName}` : 'Kein Fall ausgewählt'
 		return `<button type="button" class="bp-assistant-toggle" id="assistant-sidebar-toggle" aria-controls="assistant-sidebar" aria-expanded="${side.open ? 'true' : 'false'}"><span aria-hidden="true">✦</span><span class="bp-assistant-toggle-label">Assistent</span></button>
 		<aside id="assistant-sidebar" class="bp-assistant-sidebar ${side.open ? 'open' : ''}" aria-hidden="${side.open ? 'false' : 'true'}" aria-label="Bestatter-Assistent">

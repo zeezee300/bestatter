@@ -1,4 +1,6 @@
 import { localDay } from './local-date.js'
+import { knownCases } from './known-cases.js'
+
 export function createPaperlessModule(ctx) {
 	const { root, state, esc, api, notifySuccess, notifyError } = ctx
 	const base = `${ctx.apiBase}/integrations/paperless`
@@ -89,8 +91,9 @@ export function createPaperlessModule(ctx) {
 	function showAssignment(item) {
 		const kinds = (state.paperlessInbox?.kinds || [])
 		let kind = kindOf(item.suggestedKind) || null
-		const cases = (state.cases || []).map(caseOption)
-		if (item.suggestedCaseId && !(state.cases || []).some((entry) => Number(entry.id) === Number(item.suggestedCaseId))) cases.unshift(`<option value="${item.suggestedCaseId}">${esc(item.suggestedCaseNumber)} · ${esc(item.suggestedCaseName || '')}</option>`)
+		const allCases = knownCases(state) // 0.93.5: alle Vorgänge
+		const cases = allCases.map(caseOption)
+		if (item.suggestedCaseId && !allCases.some((entry) => Number(entry.id) === Number(item.suggestedCaseId))) cases.unshift(`<option value="${item.suggestedCaseId}">${esc(item.suggestedCaseNumber)} · ${esc(item.suggestedCaseName || '')}</option>`)
 		root.insertAdjacentHTML('beforeend', `<div class="bp-modal"><form id="paperless-assignment" class="bp-wide-modal"><div class="bp-panel-head"><div><p class="bp-eyebrow">${isFolderItem(item) ? `${CHANNELS[item.channel]} · ${esc(item.fileName || item.title || '')}` : `Paperless-Dokument ${esc(item.externalDocumentId)}`}</p><h2>Dokument einem Fall zuordnen</h2><p class="bp-muted">${esc(item.title || '')}${item.suggestedCaseReasonLabel ? ` · Fallvorschlag: ${esc(item.suggestedCaseReasonLabel)}` : ''}</p></div><button type="button" class="bp-secondary" data-close-paperless>Schließen</button></div><div class="bp-form-grid"><label class="bp-span-2"><span>Dokumentart</span><select name="kind" required><option value="">Bitte auswählen</option>${kinds.map((entry) => `<option value="${esc(entry.key)}" ${kind && entry.key === kind.key ? 'selected' : ''}>${esc(entry.name)}</option>`).join('')}</select></label><label class="bp-span-2"><span>Sterbefall suchen</span><input type="search" id="paperless-case-search" placeholder="Fallnummer oder Name" autocomplete="off"></label><label class="bp-span-2"><span>Sterbefall</span><select name="caseId" required><option value="">Bitte auswählen</option>${cases.join('')}</select></label><div class="bp-span-2 bp-form-grid bp-paperless-kind-fields" data-kind-fields>${kindFields(item, kind)}</div></div><div class="bp-row-actions"><span id="paperless-assignment-state" class="bp-save-state" aria-live="polite"></span><button class="bp-primary" data-assign-submit>${kind?.effect === 'INCOMING_INVOICE' ? 'Als Entwurf übernehmen' : 'Übernehmen'}</button></div></form></div>`)
 		const form = document.getElementById('paperless-assignment')
 		form.querySelector('[data-close-paperless]').onclick = () => form.closest('.bp-modal').remove()

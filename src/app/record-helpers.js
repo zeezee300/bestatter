@@ -1,9 +1,16 @@
 // 0.92.20: Kleine Hilfen rund um Einträge und Katalog (aus main.js).
+import { knownCases as allKnownCases } from '../modules/known-cases.js'
+
 export function createRecordHelpers(state) {
 	const recordCaseNumber = (item) => String(item?.caseNumber || item?.data?.caseNumber || '')
 	const recordAssigneeUid = (item) => String(item?.assigneeUid || item?.data?.assigneeUid || '')
 	const recordAssigneeName = (item) => String(item?.assigneeName || item?.data?.assigneeName || recordAssigneeUid(item))
-	const recordCase = (item) => state.cases.find((entry) => Number(entry.id) === Number(item?.caseId)) || null
+	const knownCases = () => allKnownCases(state)
+	const recordCase = (item) => {
+		const id = Number(item?.caseId || 0)
+		if (!id) return null
+		return state.cases.find((entry) => Number(entry.id) === id) || (state.caseOptions || []).find((entry) => Number(entry.id) === id) || null
+	}
 	const recordBranch = (item) => String(recordCase(item)?.branch || recordCase(item)?.masterData?.branch || '')
 	const createToken = () =>
 		globalThis.crypto?.randomUUID
@@ -31,5 +38,5 @@ export function createRecordHelpers(state) {
 		state.allowedVatRates = catalog.allowedVatRates || state.allowedVatRates
 		state.countryProfiles = catalog.countryProfiles || state.countryProfiles
 	}
-	return { recordCaseNumber, recordAssigneeUid, recordAssigneeName, recordCase, recordBranch, createToken, applyCatalog }
+	return { recordCaseNumber, recordAssigneeUid, recordAssigneeName, knownCases, recordCase, recordBranch, createToken, applyCatalog }
 }

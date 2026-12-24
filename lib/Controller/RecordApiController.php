@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Bestatter\Controller;
 
 use OCA\Bestatter\Service\AuditService;
+use OCA\Bestatter\Service\CaseAssignmentRepairService;
 use OCA\Bestatter\Service\ContactService;
 use OCA\Bestatter\Service\GroupwareService;
 use OCA\Bestatter\Service\ProcessActionService;
@@ -74,7 +75,7 @@ class RecordApiController extends ApiController {
 	}
 
 	#[NoAdminRequired]
-	public function updateRecord(int $id, string $title = '', string $date = '', string $status = 'OFFEN', string $data = '{}', int $caseId = 0): DataResponse {
+	public function updateRecord(int $id, string $title = '', string $date = '', string $status = 'OFFEN', string $data = '{}', int $caseId = 0, bool $detachCase = false): DataResponse {
 		$previous = $this->recordService->get($id);
 		if (($previous['type'] ?? '') === 'document') {
 			throw new \InvalidArgumentException('Dokumente werden ausschließlich über die geprüften Fall- und Dokumentprozesse bearbeitet.');
@@ -82,8 +83,19 @@ class RecordApiController extends ApiController {
 		if (($previous['type'] ?? '') === 'note') {
 			throw new \InvalidArgumentException('Notizen werden im Fall unter „Notizen“ bearbeitet.');
 		}
+		// 0.93.5: Ein fehlender Fall in der Anfrage löst den Eintrag nicht mehr vom Fall; das geht nur ausdrücklich.
+		if ($caseId <= 0 && (int)($previous['caseId'] ?? 0) > 0) {
+			if ($detachCase) {
+				$payload = json_decode($data, true);
+				if (is_array($payload)) {
+					$data = json_encode(CaseAssignmentRepairService::withoutCase($payload), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+				}
+			} else {
+				$caseId = (int)$previous['caseId'];
+			}
+		}
 		if (($previous['type'] ?? '') === 'schedule') {
-			$prepared = $this->scheduling->prepare($data, $date, $id, $caseId ?: (int)($previous['caseId'] ?? 0));
+			$prepared = $this->scheduling->prepare($data, $date, $id, $caseId);
 			$this->scheduling->requireChangeReason($previous, $title, $date, $status, $prepared);
 			$data = json_encode($prepared, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 		}
